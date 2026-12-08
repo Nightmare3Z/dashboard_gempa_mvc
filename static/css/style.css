@@ -11,16 +11,11 @@
     --text: #111827;
     --muted: #6b7280;
     --radius: 10px;
+    --sidebar-width: 250px;
 }
 
 * {
     box-sizing: border-box;
-}
-
-html,
-body {
-    max-width: 100%;
-    overflow-x: hidden;
 }
 
 body {
@@ -54,17 +49,19 @@ code {
     min-height: 100vh;
 }
 
+/* Sidebar kiri fixed setinggi layar penuh agar tidak ikut ter-scroll atau terpotong */
 .sidebar {
-    width: 250px;
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: var(--sidebar-width);
+    height: 100vh;
     background: var(--sidebar-bg);
     color: var(--sidebar-text);
     display: flex;
     flex-direction: column;
     padding: 20px 14px;
-    flex-shrink: 0;
-    position: sticky;
-    top: 0;
-    height: 100vh;
     overflow-y: auto;
     z-index: 40;
 }
@@ -180,16 +177,22 @@ code {
 .sidebar-footer {
     border-top: 1px solid #1f2937;
     padding-top: 14px;
+    margin-top: 16px;
     font-size: 0.78rem;
     color: #9ca3af;
     line-height: 1.4;
 }
 
+/* Panel kanan bergeser sebesar lebar sidebar dan scroll secara independen */
 .main-wrapper {
     flex: 1;
+    margin-left: var(--sidebar-width);
+    width: calc(100% - var(--sidebar-width));
     min-width: 0;
+    min-height: 100vh;
     display: flex;
     flex-direction: column;
+    overflow-x: clip;
 }
 
 .topbar {
@@ -794,6 +797,11 @@ code {
    ========================================================================== */
 
 @media (max-width: 900px) {
+    .main-wrapper {
+        margin-left: 0;
+        width: 100%;
+    }
+
     .mobile-menu-btn {
         display: inline-flex;
     }
@@ -803,13 +811,8 @@ code {
     }
 
     .sidebar {
-        position: fixed;
-        top: 0;
-        left: 0;
-        bottom: 0;
         width: 270px;
         max-width: 82vw;
-        height: 100vh;
         transform: translateX(-100%);
         transition: transform 0.22s ease;
         box-shadow: 6px 0 24px rgba(0, 0, 0, 0.25);
