@@ -8,13 +8,21 @@
 </head>
 <body>
     <div class="app-shell">
-        <aside class="sidebar">
+        <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+
+        <aside class="sidebar" id="appSidebar" aria-label="Sidebar Navigasi">
             <div class="brand">
                 <div class="brand-badge">EQ</div>
-                <div>
+                <div class="brand-text">
                     <div class="brand-title">Seismic Portal</div>
                     <div class="brand-sub">Python MVC Dashboard</div>
                 </div>
+                <button
+                    type="button"
+                    class="sidebar-close-btn"
+                    id="sidebarCloseBtn"
+                    aria-label="Tutup menu navigasi"
+                >&times;</button>
             </div>
 
             <nav class="nav-menu" aria-label="Navigasi Utama">
@@ -42,9 +50,23 @@
 
         <div class="main-wrapper">
             <header class="topbar">
-                <div>
-                    <h1 class="page-heading">{{ page_title }}</h1>
-                    {% block page_subtitle %}{% endblock %}
+                <div class="topbar-left">
+                    <button
+                        type="button"
+                        class="mobile-menu-btn"
+                        id="mobileMenuBtn"
+                        aria-label="Buka menu navigasi"
+                        aria-controls="appSidebar"
+                        aria-expanded="false"
+                    >
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                    </button>
+                    <div class="topbar-title-wrap">
+                        <h1 class="page-heading">{{ page_title }}</h1>
+                        {% block page_subtitle %}{% endblock %}
+                    </div>
                 </div>
                 <div class="topbar-actions">
                     {% block topbar_actions %}{% endblock %}
@@ -66,5 +88,40 @@
             </main>
         </div>
     </div>
+
+    <script>
+        (function () {
+            const sidebar = document.getElementById("appSidebar");
+            const backdrop = document.getElementById("sidebarBackdrop");
+            const openBtn = document.getElementById("mobileMenuBtn");
+            const closeBtn = document.getElementById("sidebarCloseBtn");
+
+            if (!sidebar || !backdrop || !openBtn || !closeBtn) return;
+
+            function openMenu() {
+                sidebar.classList.add("is-open");
+                backdrop.classList.add("is-open");
+                document.body.classList.add("drawer-open");
+                openBtn.setAttribute("aria-expanded", "true");
+            }
+
+            function closeMenu() {
+                sidebar.classList.remove("is-open");
+                backdrop.classList.remove("is-open");
+                document.body.classList.remove("drawer-open");
+                openBtn.setAttribute("aria-expanded", "false");
+            }
+
+            openBtn.addEventListener("click", openMenu);
+            closeBtn.addEventListener("click", closeMenu);
+            backdrop.addEventListener("click", closeMenu);
+
+            document.addEventListener("keydown", function (e) {
+                if (e.key === "Escape" && sidebar.classList.contains("is-open")) {
+                    closeMenu();
+                }
+            });
+        })();
+    </script>
 </body>
 </html>
