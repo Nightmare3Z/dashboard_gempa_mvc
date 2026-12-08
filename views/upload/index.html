@@ -1,0 +1,166 @@
+{% extends "layouts/base.html" %}
+
+{% block page_subtitle %}
+<p class="page-subtitle">Upload dataset mentah (.csv / .xlsx) untuk diproses otomatis sesuai pipeline <code>cleaning.py</code>.</p>
+{% endblock %}
+
+{% block content %}
+<div class="grid-2">
+    <div class="card">
+        <h2 class="section-title">1. Template Excel Pengguna</h2>
+        <p class="muted">
+            Gunakan template Excel yang disediakan Admin agar nama kolom dan format nilai kategorikal sesuai dengan proses cleaning.
+        </p>
+
+        {% if template_info.available %}
+            <div class="info-box mt-16">
+                <div><strong>File:</strong> {{ template_info.original_filename }}</div>
+                <div><strong>Ukuran:</strong> {{ template_info.size_kb }} KB</div>
+                <div><strong>Diperbarui:</strong> {{ template_info.uploaded_at }}</div>
+                {% if template_info.notes %}
+                    <div><strong>Catatan Admin:</strong> {{ template_info.notes }}</div>
+                {% endif %}
+            </div>
+            <div class="mt-16">
+                <a href="{{ url_for('upload.download_template') }}" class="btn btn-primary">Download Template Excel</a>
+            </div>
+        {% else %}
+            <div class="info-box warn mt-16">
+                Template Excel belum diupload oleh Admin. Silakan upload template terlebih dahulu melalui menu
+                <a href="{{ url_for('admin.template_page') }}">Admin Template</a>.
+            </div>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <h2 class="section-title">2. Upload Dataset Mentah</h2>
+        <form method="POST" enctype="multipart/form-data" class="stack-form">
+            <div class="form-group">
+                <label for="dataset_file">Pilih File Dataset (.csv, .xlsx, .xls)</label>
+                <input
+                    type="file"
+                    id="dataset_file"
+                    name="dataset_file"
+                    accept=".csv,.xlsx,.xls"
+                    class="input-file"
+                    required
+                >
+            </div>
+
+            <div class="form-group">
+                <label>Mode Penyimpanan Dataset</label>
+                <div class="radio-group">
+                    <label class="radio-card">
+                        <input type="radio" name="mode" value="replace" checked>
+                        <span>
+                            <strong>Ganti Dataset (Replace)</strong><br>
+                            <small class="muted">Menimpa dataset lama dengan file baru lalu menjalankan cleaning.</small>
+                        </span>
+                    </label>
+
+                    <label class="radio-card">
+                        <input type="radio" name="mode" value="append">
+                        <span>
+                            <strong>Tambahkan Baris ke Dataset Lama (Append)</strong><br>
+                            <small class="muted">
+                                Menggabungkan baris baru ke <code>global_earthquakes_seismic.csv</code>
+                                (saat ini {{ "{:,}".format(raw_summary.rows) }} baris) lalu menjalankan ulang cleaning.
+                            </small>
+                        </span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="checkbox-label">
+                    <input type="checkbox" name="deduplicate" checked>
+                    <span>Lewati baris duplikat saat mode Append (berdasarkan kolom <code>id</code> / seluruh baris)</span>
+                </label>
+            </div>
+
+            <button type="submit" class="btn btn-primary">Upload &amp; Proses Cleaning</button>
+        </form>
+    </div>
+</div>
+
+{% if cleaning_report %}
+<div class="card mt-24">
+    <div class="flex-between">
+        <h2 class="section-title">Hasil Quality Report &amp; Analisis Outlier</h2>
+        <div class="btn-group">
+            <a href="{{ url_for('dataset.view_raw') }}" class="btn btn-outline">Lihat Dataset Mentah</a>
+            <a href="{{ url_for('dataset.view_clean') }}" class="btn btn-primary">Lihat Dataset Bersih</a>
+        </div>
+    </div>
+
+    <div class="grid-3 mt-16">
+        <div class="mini-stat">
+            <div class="muted">Dataset Mentah</div>
+            <strong>{{ "{:,}".format(cleaning_report.raw_rows) }} baris &middot; {{ cleaning_report.raw_cols }} kolom</strong>
+        </div>
+        <div class="mini-stat">
+            <div class="muted">Dataset Bersih</div>
+            <strong>{{ "{:,}".format(cleaning_report.clean_rows) }} baris &middot; {{ cleaning_report.clean_cols }} kolom</strong>
+        </div>
+        <div class="mini-stat">
+            <div class="muted">Kolom Direduksi</div>
+            <strong>{{ cleaning_report.dropped_cols|length }} kolom dihapus</strong>
+        </div>
+    </div>
+
+    <h3 class="subsection-title mt-24">Ringkasan Aksi Cleaning</h3>
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Aksi</th>
+                    <th>Hasil</th>
+                    <th>Keputusan</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in cleaning_report.quality_report %}
+                <tr>
+                    <td><strong>{{ row.aksi }}</strong></td>
+                    <td>{{ row.hasil }}</td>
+                    <td>{{ row.keputusan }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <h3 class="subsection-title mt-24">Statistik Outlier (Metode IQR)</h3>
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Kolom</th>
+                    <th>Q1</th>
+                    <th>Q3</th>
+                    <th>IQR</th>
+                    <th>Batas Bawah</th>
+                    <th>Batas Atas</th>
+                    <th>Jumlah Outlier</th>
+                    <th>Persentase</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for o in cleaning_report.outliers %}
+                <tr>
+                    <td><strong>{{ o.kolom }}</strong></td>
+                    <td>{{ o.q1 }}</td>
+                    <td>{{ o.q3 }}</td>
+                    <td>{{ o.iqr }}</td>
+                    <td>{{ o.batas_bawah }}</td>
+                    <td>{{ o.batas_atas }}</td>
+                    <td>{{ o.jumlah_outlier }}</td>
+                    <td>{{ o.persentase }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,78 @@
+{% extends "layouts/base.html" %}
+
+{% block page_subtitle %}
+<p class="page-subtitle">Tambahkan 1 baris data gempa baru ke dataset mentah; dataset bersih akan diperbarui otomatis.</p>
+{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('dataset.view_raw') }}" class="btn btn-outline">Kembali ke Tabel</a>
+{% endblock %}
+
+{% block content %}
+<div class="card">
+    <p class="muted mb-16">
+        Ingin menambahkan banyak baris sekaligus? Gunakan mode <strong>Tambahkan ke Dataset Lama (Append)</strong>
+        di halaman <a href="{{ url_for('upload.index') }}">Upload &amp; Cleaning</a>.
+    </p>
+
+    <form method="POST" class="form-grid">
+        {% for col in columns %}
+            <div class="form-group">
+                <label for="field_{{ col }}">{{ col }}</label>
+
+                {% if col in ordinal_options %}
+                    <select id="field_{{ col }}" name="{{ col }}" class="input-select" required>
+                        <option value="">-- Pilih {{ col }} --</option>
+                        {% for opt in ordinal_options[col] %}
+                            <option value="{{ opt }}" {% if form_values.get(col) == opt %}selected{% endif %}>{{ opt }}</option>
+                        {% endfor %}
+                    </select>
+                {% elif col in ['depth', 'mag', 'latitude', 'longitude', 'confidence_score'] %}
+                    <input
+                        id="field_{{ col }}"
+                        name="{{ col }}"
+                        type="number"
+                        step="any"
+                        class="input-text"
+                        value="{{ form_values.get(col, '') }}"
+                        {% if col in ['depth', 'mag'] %}required{% endif %}
+                    >
+                {% elif col == 'sig' %}
+                    <input
+                        id="field_{{ col }}"
+                        name="{{ col }}"
+                        type="number"
+                        step="1"
+                        class="input-text"
+                        value="{{ form_values.get(col, '') }}"
+                        required
+                    >
+                {% elif col == 'time' %}
+                    <input
+                        id="field_{{ col }}"
+                        name="{{ col }}"
+                        type="text"
+                        class="input-text"
+                        placeholder="Timestamp ms (mis. 1760000000000) atau YYYY-MM-DD HH:MM:SS"
+                        value="{{ form_values.get(col, '') }}"
+                    >
+                {% else %}
+                    <input
+                        id="field_{{ col }}"
+                        name="{{ col }}"
+                        type="text"
+                        class="input-text"
+                        value="{{ form_values.get(col, '') }}"
+                        {% if col in ['magType', 'type', 'tectonic_boundary_zone'] %}required{% endif %}
+                    >
+                {% endif %}
+            </div>
+        {% endfor %}
+
+        <div class="form-actions full-width">
+            <button type="submit" class="btn btn-primary">Simpan Baris &amp; Jalankan Cleaning</button>
+            <a href="{{ url_for('dataset.view_raw') }}" class="btn btn-ghost">Batal</a>
+        </div>
+    </form>
+</div>
+{% endblock %}

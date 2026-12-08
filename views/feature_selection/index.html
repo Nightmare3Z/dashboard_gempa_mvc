@@ -1,0 +1,287 @@
+{% extends "layouts/base.html" %}
+
+{% block page_subtitle %}
+<p class="page-subtitle">
+    Analisis Correlation Heatmap &rarr; Pilih Fitur (Feature Selection) &rarr; Normalisasi Atribut &rarr; Ekspor CSV siap Train-Test Split.
+</p>
+{% endblock %}
+
+{% block topbar_actions %}
+<div class="btn-group">
+    <a href="{{ url_for('dataset.view_clean') }}" class="btn btn-outline">Dataset Bersih</a>
+    {% if exists and ready_preview.exists %}
+    <a href="{{ url_for('feature_selection.download_ready_csv') }}" class="btn btn-primary">Unduh CSV Siap Split</a>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block content %}
+{% if not exists %}
+    <div class="card empty-state">
+        <h2>Dataset bersih <code>{{ clean_filename }}</code> belum tersedia</h2>
+        <p class="muted">
+            Jalankan proses cleaning terlebih dahulu melalui menu Upload &amp; Cleaning agar dataset bersih dapat dianalisis korelasinya.
+        </p>
+        <div class="mt-16">
+            <a href="{{ url_for('upload.index') }}" class="btn btn-primary">Buka Upload &amp; Cleaning</a>
+        </div>
+    </div>
+{% else %}
+    <!-- TAHAP 1: Pengaturan Target & Correlation Heatmap -->
+    <div class="card">
+        <div class="flex-between">
+            <div>
+                <h2 class="section-title">1. Correlation Heatmap (Penentuan Fitur)</h2>
+                <p class="muted">
+                    Pilih kolom target, metode korelasi, dan ambang batas <code>|r|</code> untuk menyaring fitur dari <code>{{ clean_filename }}</code>.
+                </p>
+            </div>
+            <a
+                href="data:image/png;base64,{{ heatmap_b64 }}"
+                download="correlation_heatmap_{{ corr_method }}.png"
+                class="btn btn-outline"
+            >Unduh Heatmap PNG</a>
+        </div>
+
+        <form method="POST" class="filter-bar mt-16">
+            <input type="hidden" name="action" value="apply_filter">
+            <input type="hidden" name="norm_method" value="{{ norm_method }}">
+
+            <div class="form-group">
+                <label for="target_col">Kolom Target (y)</label>
+                <select id="target_col" name="target_col" class="input-select">
+                    {% for col in numeric_cols %}
+                        <option value="{{ col }}" {% if col == target_col %}selected{% endif %}>{{ col }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="corr_method">Metode Korelasi</label>
+                <select id="corr_method" name="corr_method" class="input-select">
+                    {% for key, label in corr_methods.items() %}
+                        <option value="{{ key }}" {% if key == corr_method %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="threshold">Ambang Batas Korelasi (|r| &ge;)</label>
+                <input
+                    id="threshold"
+                    name="threshold"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="1"
+                    value="{{ threshold }}"
+                    class="input-text"
+                >
+            </div>
+
+            <div class="form-group" style="justify-content: flex-end;">
+                <button type="submit" class="btn btn-outline">Perbarui Heatmap &amp; Rekomendasi</button>
+            </div>
+        </form>
+
+        <div class="chart-frame mt-16">
+            <img
+                src="data:image/png;base64,{{ heatmap_b64 }}"
+                alt="Correlation Heatmap Dataset Bersih"
+                class="chart-img"
+            >
+        </div>
+    </div>
+
+    <!-- TAHAP 2 & 3: Tabel Hasil Feature Selection -> Normalisasi -> Simpan CSV -->
+    <div class="card mt-24">
+        <h2 class="section-title">2. Tabel Hasil Feature Selection &amp; 3. Normalisasi Atribut</h2>
+        <p class="muted mb-16">
+            Alur sistem: <strong>(1) Feature Selection</strong> mengambil fitur yang Anda centang + target <code>{{ target_col }}</code>,
+            lalu <strong>(2) Normalisasi</strong> hanya diterapkan pada atribut yang dicentang di kolom <em>Normalisasi?</em>,
+            kemudian disimpan ke <code>{{ ready_filename }}</code>.
+        </p>
+
+        <form method="POST">
+            <input type="hidden" name="action" value="process">
+            <input type="hidden" name="target_col" value="{{ target_col }}">
+            <input type="hidden" name="corr_method" value="{{ corr_method }}">
+            <input type="hidden" name="threshold" value="{{ threshold }}">
+
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Pilih Fitur (X)</th>
+                            <th>Nama Atribut / Fitur</th>
+                            <th>Korelasi (r) ke <code>{{ target_col }}</code></th>
+                            <th>|r|</th>
+                            <th>Kekuatan Korelasi</th>
+                            <th>Status Threshold (|r| &ge; {{ threshold }})</th>
+                            <th>Normalisasi?</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in feature_rows %}
+                        <tr>
+                            <td>
+                                <input
+                                    type="checkbox"
+                                    name="selected_features"
+                                    value="{{ row.feature }}"
+                                    {% if row.selected %}checked{% endif %}
+                                >
+                            </td>
+                            <td><strong>{{ row.feature }}</strong></td>
+                            <td>{{ "%.4f"|format(row.correlation) }}</td>
+                            <td>{{ "%.4f"|format(row.abs_correlation) }}</td>
+                            <td>{{ row.strength }}</td>
+                            <td>
+                                {% if row.passes_threshold %}
+                                    <span class="badge-license">Lolos</span>
+                                {% else %}
+                                    <span class="badge-muted">Di bawah batas</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <input
+                                    type="checkbox"
+                                    name="normalize_cols"
+                                    value="{{ row.feature }}"
+                                    {% if row.feature in suggested_norm %}checked{% endif %}
+                                >
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="norm-panel mt-16">
+                <div class="form-group" style="max-width: 360px;">
+                    <label for="norm_method">Metode Normalisasi (dijalankan setelah Feature Selection)</label>
+                    <select id="norm_method" name="norm_method" class="input-select">
+                        {% for key, label in norm_methods.items() %}
+                            <option value="{{ key }}" {% if key == norm_method %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">
+                        Jalankan Feature Selection &rarr; Normalisasi &rarr; Simpan CSV
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- TAHAP 4: Ringkasan & Pratinjau CSV Baru Siap Train-Test Split -->
+    {% if saved_meta and ready_preview.exists %}
+    <div class="card mt-24">
+        <div class="flex-between">
+            <div>
+                <h2 class="section-title">4. Dataset Siap Train-Test Split: <code>{{ saved_meta.output_filename }}</code></h2>
+                <p class="muted">
+                    Tersimpan pada {{ saved_meta.saved_at }} &middot; Target: <strong>{{ saved_meta.target_col }}</strong>
+                    &middot; Metode Normalisasi: <strong>{{ saved_meta.norm_method_label }}</strong>
+                </p>
+            </div>
+            <a href="{{ url_for('feature_selection.download_ready_csv') }}" class="btn btn-primary">Unduh CSV Siap Split</a>
+        </div>
+
+        <div class="grid-3 mt-16">
+            <div class="mini-stat">
+                <div class="muted">Jumlah Baris &amp; Kolom</div>
+                <strong>{{ "{:,}".format(saved_meta.total_rows) }} baris &middot; {{ saved_meta.total_cols }} kolom</strong>
+            </div>
+            <div class="mini-stat">
+                <div class="muted">Fitur Terpilih (X)</div>
+                <strong>{{ saved_meta.selected_features|length }} fitur</strong>
+            </div>
+            <div class="mini-stat">
+                <div class="muted">Atribut Dinormalisasi</div>
+                <strong>{{ saved_meta.normalized_cols|length }} atribut</strong>
+            </div>
+        </div>
+
+        {% if saved_meta.norm_stats %}
+        <h3 class="subsection-title mt-24">Perbandingan Rentang Sebelum vs Sesudah Normalisasi</h3>
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Atribut</th>
+                        <th>Min Sebelum</th>
+                        <th>Max Sebelum</th>
+                        <th>Min Sesudah</th>
+                        <th>Max Sesudah</th>
+                        <th>Metode</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for st in saved_meta.norm_stats %}
+                    <tr>
+                        <td><strong>{{ st.kolom }}</strong></td>
+                        <td>{{ st.min_sebelum }}</td>
+                        <td>{{ st.max_sebelum }}</td>
+                        <td>{{ st.min_sesudah }}</td>
+                        <td>{{ st.max_sesudah }}</td>
+                        <td>{{ st.metode }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+
+        <h3 class="subsection-title mt-24">Pratinjau Tabel <code>{{ ready_preview.filename }}</code></h3>
+        <div class="table-meta">
+            Menampilkan <strong>{{ ready_preview.start_index }}</strong> - <strong>{{ ready_preview.end_index }}</strong>
+            dari <strong>{{ "{:,}".format(ready_preview.total_rows) }}</strong> baris
+        </div>
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th class="col-num">#</th>
+                        {% for col in ready_preview.columns %}
+                            <th>
+                                {{ col }}
+                                {% if col == saved_meta.target_col %}
+                                    <span class="badge-license">Target</span>
+                                {% endif %}
+                            </th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in ready_preview.rows %}
+                    <tr>
+                        <td class="col-num">{{ ready_preview.start_index + loop.index0 }}</td>
+                        {% for col in ready_preview.columns %}
+                            <td>{{ row[col] }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% if ready_preview.total_pages > 1 %}
+        <nav class="pagination" aria-label="Pagination Dataset Ready">
+            <a
+                class="page-btn {% if ready_preview.page <= 1 %}disabled{% endif %}"
+                href="{{ url_for('feature_selection.index', ready_page=ready_preview.page - 1) }}"
+            >&lsaquo; Sebelumnya</a>
+            <span class="page-info">Halaman {{ ready_preview.page }} / {{ ready_preview.total_pages }}</span>
+            <a
+                class="page-btn {% if ready_preview.page >= ready_preview.total_pages %}disabled{% endif %}"
+                href="{{ url_for('feature_selection.index', ready_page=ready_preview.page + 1) }}"
+            >Berikutnya &rsaquo;</a>
+        </nav>
+        {% endif %}
+    </div>
+    {% endif %}
+{% endif %}
+{% endblock %}

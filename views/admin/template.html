@@ -1,0 +1,84 @@
+{% extends "layouts/base.html" %}
+
+{% block page_subtitle %}
+<p class="page-subtitle">Upload atau perbarui file Template Excel yang dapat didownload oleh pengguna.</p>
+{% endblock %}
+
+{% block content %}
+<div class="grid-2">
+    <div class="card">
+        <h2 class="section-title">Upload Template Excel Baru</h2>
+        <p class="muted">
+            File yang diupload di sini akan otomatis menjadi template resmi yang bisa didownload pengguna di halaman Upload Dataset.
+        </p>
+
+        <form method="POST" enctype="multipart/form-data" class="stack-form mt-16">
+            <div class="form-group">
+                <label for="template_file">File Template Excel (.xlsx / .xls)</label>
+                <input
+                    type="file"
+                    id="template_file"
+                    name="template_file"
+                    accept=".xlsx,.xls"
+                    class="input-file"
+                    required
+                >
+            </div>
+
+            <div class="form-group">
+                <label for="notes">Catatan Versi / Petunjuk Singkat (Opsional)</label>
+                <textarea
+                    id="notes"
+                    name="notes"
+                    rows="3"
+                    class="input-text"
+                    placeholder="Contoh: Template v1.0 - pastikan kolom time dalam milidetik"
+                ></textarea>
+            </div>
+
+            <button type="submit" class="btn btn-primary">Simpan Template Excel</button>
+        </form>
+    </div>
+
+    <div class="card">
+        <h2 class="section-title">Status Template Saat Ini</h2>
+
+        {% if template_info.available %}
+            <div class="info-box mt-16">
+                <div><strong>Nama File:</strong> {{ template_info.original_filename }}</div>
+                <div><strong>Ukuran:</strong> {{ template_info.size_kb }} KB</div>
+                <div><strong>Terakhir Diupload:</strong> {{ template_info.uploaded_at }}</div>
+                {% if template_info.notes %}
+                    <div><strong>Catatan:</strong> {{ template_info.notes }}</div>
+                {% endif %}
+            </div>
+
+            <div class="btn-group mt-16">
+                <a href="{{ url_for('upload.download_template') }}" class="btn btn-outline">Uji Download Template</a>
+                <form method="POST" action="{{ url_for('admin.delete_template') }}" onsubmit="return confirm('Hapus template Excel aktif?');">
+                    <button type="submit" class="btn btn-danger">Hapus Template</button>
+                </form>
+            </div>
+        {% else %}
+            <div class="info-box warn mt-16">
+                Belum ada template Excel yang diupload. Gunakan form di sebelah kiri untuk mengupload template.
+            </div>
+        {% endif %}
+
+        <div class="divider"></div>
+
+        <h3 class="subsection-title">Sinkronisasi Ulang Cleaning</h3>
+        <p class="muted">
+            Jika Anda menaruh atau mengubah <code>global_earthquakes_seismic.csv</code> langsung di folder <code>data/</code>,
+            klik tombol di bawah untuk menjalankan ulang <code>cleaning.py</code>.
+        </p>
+        <div class="mt-16">
+            <form method="POST" action="{{ url_for('admin.reclean_dataset') }}">
+                <button type="submit" class="btn btn-outline" {% if not raw_summary.exists %}disabled{% endif %}>
+                    Jalankan Ulang Cleaning ({{ "{:,}".format(raw_summary.rows) }} baris)
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
