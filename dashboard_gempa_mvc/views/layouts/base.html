@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ page_title }} — Seismic Data Portal</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="app-shell">
+        <div class="sidebar-backdrop" id="sidebarBackdrop" aria-hidden="true"></div>
+
+        <aside class="sidebar" id="appSidebar" aria-label="Sidebar Navigasi">
+            <div class="brand">
+                <div class="brand-badge">EQ</div>
+                <div class="brand-text">
+                    <div class="brand-title">Seismic Portal</div>
+                    <div class="brand-sub">Python MVC Dashboard</div>
+                </div>
+                <button
+                    type="button"
+                    class="sidebar-close-btn"
+                    id="sidebarCloseBtn"
+                    aria-label="Tutup menu navigasi"
+                >&times;</button>
+            </div>
+
+            <nav class="nav-menu" aria-label="Navigasi Utama">
+                {% set ns = namespace(last_section='') %}
+                {% for item in nav_items %}
+                    {% if item.section != ns.last_section %}
+                        <div class="nav-section-label">{{ item.section }}</div>
+                        {% set ns.last_section = item.section %}
+                    {% endif %}
+                    <a
+                        href="{{ url_for(item.endpoint) }}"
+                        class="nav-link {% if current_endpoint == item.endpoint %}active{% endif %}"
+                    >
+                        <span class="nav-dot"></span>
+                        <span>{{ item.label }}</span>
+                    </a>
+                {% endfor %}
+            </nav>
+
+            <div class="sidebar-footer">
+                Arsitektur MVC Modular<br>
+                Mudah ditambah halaman baru
+            </div>
+        </aside>
+
+        <div class="main-wrapper">
+            <header class="topbar">
+                <div class="topbar-left">
+                    <button
+                        type="button"
+                        class="mobile-menu-btn"
+                        id="mobileMenuBtn"
+                        aria-label="Buka menu navigasi"
+                        aria-controls="appSidebar"
+                        aria-expanded="false"
+                    >
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                    </button>
+                    <div class="topbar-title-wrap">
+                        <h1 class="page-heading">{{ page_title }}</h1>
+                        {% block page_subtitle %}{% endblock %}
+                    </div>
+                </div>
+                <div class="topbar-actions">
+                    {% block topbar_actions %}{% endblock %}
+                </div>
+            </header>
+
+            <main class="content">
+                {% with messages = get_flashed_messages(with_categories=true) %}
+                    {% if messages %}
+                        <div class="alerts">
+                            {% for category, message in messages %}
+                                <div class="alert alert-{{ category }}">{{ message }}</div>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                {% endwith %}
+
+                {% block content %}{% endblock %}
+            </main>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            const sidebar = document.getElementById("appSidebar");
+            const backdrop = document.getElementById("sidebarBackdrop");
+            const openBtn = document.getElementById("mobileMenuBtn");
+            const closeBtn = document.getElementById("sidebarCloseBtn");
+
+            if (!sidebar || !backdrop || !openBtn || !closeBtn) return;
+
+            function openMenu() {
+                sidebar.classList.add("is-open");
+                backdrop.classList.add("is-open");
+                document.body.classList.add("drawer-open");
+                openBtn.setAttribute("aria-expanded", "true");
+            }
+
+            function closeMenu() {
+                sidebar.classList.remove("is-open");
+                backdrop.classList.remove("is-open");
+                document.body.classList.remove("drawer-open");
+                openBtn.setAttribute("aria-expanded", "false");
+            }
+
+            openBtn.addEventListener("click", openMenu);
+            closeBtn.addEventListener("click", closeMenu);
+            backdrop.addEventListener("click", closeMenu);
+
+            document.addEventListener("keydown", function (e) {
+                if (e.key === "Escape" && sidebar.classList.contains("is-open")) {
+                    closeMenu();
+                }
+            });
+        })();
+    </script>
+</body>
+</html>

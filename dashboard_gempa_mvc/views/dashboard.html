@@ -1,0 +1,120 @@
+{% extends "layouts/base.html" %}
+
+{% block page_subtitle %}
+<p class="page-subtitle">Ringkasan dataset gempa bumi mentah, dataset bersih, dan status template upload.</p>
+{% endblock %}
+
+{% block topbar_actions %}
+<div class="btn-group">
+    <a href="{{ url_for('visualization.index') }}" class="btn btn-outline">Visualisasi Grafik</a>
+    <a href="{{ url_for('upload.index') }}" class="btn btn-primary">Upload Dataset</a>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="card mb-24">
+    <h2 class="section-title">Overview Data</h2>
+    <dl class="overview-grid">
+        <div class="overview-item">
+            <dt>Nama dataset</dt>
+            <dd><strong>{{ dataset_overview.nama_dataset }}</strong></dd>
+        </div>
+        <div class="overview-item">
+            <dt>Sumber dataset</dt>
+            <dd>
+                {{ dataset_overview.sumber_label }}
+                (<a href="{{ dataset_overview.sumber_url }}" target="_blank" rel="noopener noreferrer">{{ dataset_overview.sumber_url }}</a>)
+            </dd>
+        </div>
+        <div class="overview-item">
+            <dt>Periode data</dt>
+            <dd>{{ dataset_overview.periode_data }}</dd>
+        </div>
+        <div class="overview-item">
+            <dt>Tanggal akses</dt>
+            <dd>{{ dataset_overview.tanggal_akses }}</dd>
+        </div>
+        <div class="overview-item">
+            <dt>Ketentuan penggunaan</dt>
+            <dd><span class="badge-license">{{ dataset_overview.ketentuan_penggunaan }}</span></dd>
+        </div>
+    </dl>
+</div>
+
+<div class="grid-3">
+    <div class="card">
+        <div class="card-label">Dataset Mentah</div>
+        <div class="card-value">{{ "{:,}".format(raw_summary.rows) }} <span class="unit">baris</span></div>
+        <p class="muted">{{ raw_summary.filename }}</p>
+        <div class="meta-row">
+            <span>{{ raw_summary.cols }} kolom</span>
+            <span>{{ raw_summary.size_kb }} KB</span>
+        </div>
+        <div class="card-actions">
+            <a href="{{ url_for('dataset.view_raw') }}" class="btn btn-outline">Lihat Tabel</a>
+            {% if raw_summary.exists %}
+            <a href="{{ url_for('dataset.download_dataset', dataset_type='raw') }}" class="btn btn-ghost">Unduh CSV</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-label">Dataset Bersih (Cleaned)</div>
+        <div class="card-value">{{ "{:,}".format(clean_summary.rows) }} <span class="unit">baris</span></div>
+        <p class="muted">{{ clean_summary.filename }}</p>
+        <div class="meta-row">
+            <span>{{ clean_summary.cols }} kolom</span>
+            <span>{{ clean_summary.size_kb }} KB</span>
+        </div>
+        <div class="card-actions">
+            <a href="{{ url_for('dataset.view_clean') }}" class="btn btn-outline">Lihat Tabel</a>
+            {% if clean_summary.exists %}
+            <a href="{{ url_for('dataset.download_dataset', dataset_type='clean') }}" class="btn btn-ghost">Unduh CSV</a>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-label">Template Excel Upload</div>
+        {% if template_info.available %}
+            <div class="card-value status-ok">Tersedia</div>
+            <p class="muted">{{ template_info.original_filename }}</p>
+            <div class="meta-row">
+                <span>{{ template_info.size_kb }} KB</span>
+                <span>Update: {{ template_info.uploaded_at }}</span>
+            </div>
+            <div class="card-actions">
+                <a href="{{ url_for('upload.download_template') }}" class="btn btn-primary">Download Template</a>
+                <a href="{{ url_for('admin.template_page') }}" class="btn btn-ghost">Kelola (Admin)</a>
+            </div>
+        {% else %}
+            <div class="card-value status-warn">Belum Diupload</div>
+            <p class="muted">Admin belum mengupload file template Excel untuk pengguna.</p>
+            <div class="card-actions">
+                <a href="{{ url_for('admin.template_page') }}" class="btn btn-outline">Upload di Halaman Admin</a>
+            </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card mt-24">
+    <h2 class="section-title">Alur Kerja Data</h2>
+    <div class="steps-grid">
+        <div class="step-box">
+            <div class="step-num">1</div>
+            <h3>Unduh Template Excel</h3>
+            <p>Pengguna mengunduh template Excel resmi yang telah disediakan oleh Admin agar nama dan format kolom sesuai.</p>
+        </div>
+        <div class="step-box">
+            <div class="step-num">2</div>
+            <h3>Upload atau Tambah Baris</h3>
+            <p>Upload dataset mentah baru (Replace), gabungkan ke dataset lama (Append), atau tambah 1 baris manual.</p>
+        </div>
+        <div class="step-box">
+            <div class="step-num">3</div>
+            <h3>Auto Cleaning &amp; Visualisasi</h3>
+            <p>Sistem otomatis menjalankan pipeline <code>cleaning.py</code>, memperbarui tabel pagination, serta menyajikan grafik Boxplot &amp; Histogram.</p>
+        </div>
+    </div>
+</div>
+{% endblock %}

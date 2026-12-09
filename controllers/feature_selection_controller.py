@@ -21,11 +21,11 @@ feature_selection_bp = Blueprint(
 @feature_selection_bp.route("/", methods=["GET", "POST"])
 def index():
     """
-    Halaman Feature Selection & Normalisasi:
-    - Menampilkan Correlation Heatmap dari dataset bersih
-    - Menampilkan tabel korelasi & pemilihan fitur
-    - Menjalankan Feature Selection dulu, lalu Normalisasi atribut terpilih
-    - Menyimpan hasil ke global_earthquakes_seismic_ready.csv (siap train-test split)
+    Halaman Feature Selection & Normalisasi (Clustering / Unsupervised):
+    - Correlation Heatmap khusus metode Pearson
+    - Ambang batas redundansi (|r| >= threshold) dapat diubah
+    - Feature Selection terlebih dahulu, lalu Normalisasi khusus Z-Score
+    - Simpan ke global_earthquakes_seismic_ready.csv
     """
     df = FeatureSelectionModel.load_clean_dataframe()
     if df is None:
@@ -36,123 +36,74 @@ def index():
             clean_filename=Config.CLEAN_DATASET_FILENAME,
         )
 
-    numeric_cols = FeatureSelectionModel.get_numeric_columns(df)
     saved_meta = FeatureSelectionModel.get_saved_meta()
+    default_threshold = float(saved_meta["threshold"]) if saved_meta and "threshold" in saved_meta else 0.80
 
-    # Tentukan target default yang masuk akal
-    default_target = (
-        saved_meta["target_col"]
-        if saved_meta and saved_meta.get("target_col") in numeric_cols
-        else (
-            "tsunami_hazard_potential"
-            if "tsunami_hazard_potential" in numeric_cols
-            else (
-                "magnitude_severity_class"
-                if "magnitude_severity_class" in numeric_cols
-                else numeric_cols[-1]
-            )
-        )
-    )
+    heatmap_b64, corr_matrix = FeatureSelectionModel.generate_correlation_heatmap(df)
 
     if request.method == "POST":
         action = request.form.get("action", "process")
-        target_col = request.form.get("target_col", default_target)
-        corr_method = request.form.get("corr_method", "pearson")
         try:
-            threshold = float(request.form.get("threshold", "0.10"))
+            threshold = float(request.form.get("threshold", str(default_threshold)))
             threshold = max(0.0, min(1.0, threshold))
         except ValueError:
-            threshold = 0.10
-
-        heatmap_b64, corr_matrix = FeatureSelectionModel.generate_correlation_heatmap(
-            df, method=corr_method
-        )
+            threshold = default_threshold
 
         if action == "apply_filter":
-            # Hanya memperbarui tampilan heatmap & rekomendasi fitur berdasarkan target/threshold
-            feature_rows = FeatureSelectionModel.build_feature_ranking(
+            feature_rows, high_corr_pairs = FeatureSelectionModel.build_clustering_feature_table(
                 corr_matrix=corr_matrix,
-                target_col=target_col,
                 threshold=threshold,
             )
             selected_features = [r["feature"] for r in feature_rows if r["selected"]]
-            norm_method = request.form.get("norm_method", "minmax")
-            suggested_norm = FeatureSelectionModel.suggest_normalizable_columns(
-                df[selected_features], exclude_cols=[target_col]
-            ) if selected_features else []
+            suggested_norm = (
+                FeatureSelectionModel.suggest_normalizable_columns(df[selected_features])
+                if selected_features
+                else []
+            )
         else:
-            # Jalankan Feature Selection -> Normalisasi -> Simpan CSV siap Train-Test Split
             selected_features = request.form.getlist("selected_features")
             normalize_cols = request.form.getlist("normalize_cols")
-            norm_method = request.form.get("norm_method", "minmax")
 
             try:
                 saved_meta = FeatureSelectionModel.run_selection_and_normalization(
-                    target_col=target_col,
                     selected_features=selected_features,
                     normalize_cols=normalize_cols,
-                    norm_method=norm_method,
-                    corr_method=corr_method,
                     threshold=threshold,
                 )
                 flash(
                     f"Feature Selection ({len(saved_meta['selected_features'])} fitur) & "
-                    f"Normalisasi ({len(saved_meta['normalized_cols'])} atribut) berhasil disimpan ke "
-                    f"{saved_meta['output_filename']} (siap Train-Test Split).",
+                    f"Normalisasi Z-Score ({len(saved_meta['normalized_cols'])} atribut) berhasil disimpan ke "
+                    f"{saved_meta['output_filename']}.",
                     "success",
                 )
             except Exception as exc:
                 flash(f"Gagal memproses Feature Selection: {exc}", "danger")
 
-            feature_rows = FeatureSelectionModel.build_feature_ranking(
+            feature_rows, high_corr_pairs = FeatureSelectionModel.build_clustering_feature_table(
                 corr_matrix=corr_matrix,
-                target_col=target_col,
                 threshold=threshold,
                 manual_selected=selected_features if selected_features else None,
             )
             suggested_norm = normalize_cols
     else:
-        target_col = request.args.get("target_col", default_target)
-        if target_col not in numeric_cols:
-            target_col = default_target
-        corr_method = request.args.get(
-            "corr_method",
-            saved_meta["corr_method"] if saved_meta else "pearson",
-        )
         try:
-            threshold = float(
-                request.args.get(
-                    "threshold",
-                    saved_meta["threshold"] if saved_meta else 0.10,
-                )
-            )
+            threshold = float(request.args.get("threshold", default_threshold))
+            threshold = max(0.0, min(1.0, threshold))
         except ValueError:
-            threshold = 0.10
+            threshold = default_threshold
 
-        norm_method = saved_meta["norm_method"] if saved_meta else "minmax"
-
-        heatmap_b64, corr_matrix = FeatureSelectionModel.generate_correlation_heatmap(
-            df, method=corr_method
-        )
-        manual_sel = (
-            saved_meta["selected_features"]
-            if saved_meta and saved_meta.get("target_col") == target_col
-            else None
-        )
-        feature_rows = FeatureSelectionModel.build_feature_ranking(
+        manual_sel = saved_meta.get("selected_features") if saved_meta else None
+        feature_rows, high_corr_pairs = FeatureSelectionModel.build_clustering_feature_table(
             corr_matrix=corr_matrix,
-            target_col=target_col,
             threshold=threshold,
             manual_selected=manual_sel,
         )
         selected_features = [r["feature"] for r in feature_rows if r["selected"]]
-        if saved_meta and saved_meta.get("target_col") == target_col:
-            suggested_norm = saved_meta.get("normalized_cols", [])
+        if saved_meta and "normalized_cols" in saved_meta:
+            suggested_norm = saved_meta["normalized_cols"]
         else:
             suggested_norm = (
-                FeatureSelectionModel.suggest_normalizable_columns(
-                    df[selected_features], exclude_cols=[target_col]
-                )
+                FeatureSelectionModel.suggest_normalizable_columns(df[selected_features])
                 if selected_features
                 else []
             )
@@ -166,15 +117,10 @@ def index():
         exists=True,
         clean_filename=Config.CLEAN_DATASET_FILENAME,
         ready_filename=Config.READY_DATASET_FILENAME,
-        numeric_cols=numeric_cols,
-        target_col=target_col,
-        corr_method=corr_method,
-        corr_methods=FeatureSelectionModel.CORR_METHODS,
-        norm_method=norm_method,
-        norm_methods=FeatureSelectionModel.NORM_METHODS,
         threshold=threshold,
         heatmap_b64=heatmap_b64,
         feature_rows=feature_rows,
+        high_corr_pairs=high_corr_pairs,
         suggested_norm=suggested_norm,
         saved_meta=saved_meta,
         ready_preview=ready_preview,
@@ -183,9 +129,9 @@ def index():
 
 @feature_selection_bp.route("/download-ready")
 def download_ready_csv():
-    """Mengunduh CSV hasil Feature Selection & Normalisasi yang siap untuk Train-Test Split."""
+    """Mengunduh CSV hasil Feature Selection & Normalisasi Z-Score."""
     if not Config.READY_DATASET_PATH.exists():
-        flash("File CSV siap Train-Test Split belum dibuat. Jalankan proses terlebih dahulu.", "warning")
+        flash("File CSV hasil Feature Selection belum dibuat. Jalankan proses terlebih dahulu.", "warning")
         return redirect(url_for("feature_selection.index"))
 
     return send_file(

@@ -1,0 +1,130 @@
+{% extends "layouts/base.html" %}
+
+{% block page_subtitle %}
+<p class="page-subtitle">
+    Visualisasi sementara dari <code>{{ bundle.filename }}</code> (Boxplot numerik &amp; Histogram persebaran kategorikal).
+</p>
+{% endblock %}
+
+{% block topbar_actions %}
+<div class="btn-group">
+    <a href="{{ url_for('dataset.view_raw') }}" class="btn btn-outline">Lihat Dataset Mentah</a>
+    <a href="{{ url_for('upload.index') }}" class="btn btn-primary">Upload / Perbarui Data</a>
+</div>
+{% endblock %}
+
+{% block content %}
+{% if not bundle.exists %}
+    <div class="card empty-state">
+        <h2>Dataset <code>{{ bundle.filename }}</code> belum tersedia</h2>
+        <p class="muted">
+            Upload dataset mentah terlebih dahulu melalui menu Upload &amp; Cleaning atau salin file CSV ke folder <code>data/</code>
+            untuk menampilkan grafik Boxplot dan Histogram.
+        </p>
+        <div class="mt-16">
+            <a href="{{ url_for('upload.index') }}" class="btn btn-primary">Upload Dataset Sekarang</a>
+        </div>
+    </div>
+{% else %}
+    <div class="card">
+        <div class="flex-between">
+            <div>
+                <h2 class="section-title">1. Boxplot Atribut Numerik (Depth, Magnitude, Significance)</h2>
+                <p class="muted">
+                    Mengacu pada analisis outlier di <code>cleaning.py</code> dari total <strong>{{ "{:,}".format(bundle.total_rows) }}</strong> kejadian gempa.
+                </p>
+            </div>
+            <a
+                href="data:image/png;base64,{{ bundle.boxplot_b64 }}"
+                download="boxplot_depth_mag_sig.png"
+                class="btn btn-outline"
+            >Unduh PNG</a>
+        </div>
+
+        <div class="chart-frame mt-16">
+            <img
+                src="data:image/png;base64,{{ bundle.boxplot_b64 }}"
+                alt="Boxplot Depth, Magnitude, dan Significance"
+                class="chart-img"
+            >
+        </div>
+
+        {% if bundle.outliers %}
+        <h3 class="subsection-title mt-24">Ringkasan Statistik Outlier (IQR)</h3>
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Kolom</th>
+                        <th>Q1</th>
+                        <th>Q3</th>
+                        <th>IQR</th>
+                        <th>Batas Bawah</th>
+                        <th>Batas Atas</th>
+                        <th>Jumlah Outlier</th>
+                        <th>Persentase</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for o in bundle.outliers %}
+                    <tr>
+                        <td><strong>{{ o.kolom }}</strong></td>
+                        <td>{{ o.q1 }}</td>
+                        <td>{{ o.q3 }}</td>
+                        <td>{{ o.iqr }}</td>
+                        <td>{{ o.batas_bawah }}</td>
+                        <td>{{ o.batas_atas }}</td>
+                        <td>{{ o.jumlah_outlier }}</td>
+                        <td>{{ o.persentase }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="mt-24">
+        <h2 class="section-title">2. Histogram Persebaran Kolom Kategorikal</h2>
+        <p class="muted mb-16">
+            Menampilkan distribusi 6 kolom kategorikal utama sebelum proses encoding agar label kategori mudah dibaca.
+        </p>
+
+        <div class="grid-2">
+            {% for chart in bundle.histograms %}
+                <div class="card chart-card">
+                    <div class="flex-between">
+                        <div>
+                            <h3 class="subsection-title" style="margin-bottom: 2px;">{{ chart.title }}</h3>
+                            <div class="muted" style="font-size: 0.84rem;">
+                                Kolom: <code>{{ chart.col }}</code> &middot; {{ chart.unique_count }} kategori &middot; Terbanyak: <strong>{{ chart.top_category }}</strong>
+                            </div>
+                        </div>
+                        {% if chart.available %}
+                        <a
+                            href="data:image/png;base64,{{ chart.image_b64 }}"
+                            download="histogram_{{ chart.col }}.png"
+                            class="btn btn-ghost"
+                        >Unduh PNG</a>
+                        {% endif %}
+                    </div>
+
+                    {% if chart.available %}
+                        <div class="chart-frame mt-16">
+                            <img
+                                src="data:image/png;base64,{{ chart.image_b64 }}"
+                                alt="{{ chart.title }}"
+                                class="chart-img"
+                            >
+                        </div>
+                    {% else %}
+                        <div class="info-box warn mt-16">
+                            Kolom <code>{{ chart.col }}</code> tidak ditemukan atau kosong pada dataset saat ini.
+                        </div>
+                    {% endif %}
+                </div>
+            {% endfor %}
+        </div>
+    </div>
+{% endif %}
+{% endblock %}

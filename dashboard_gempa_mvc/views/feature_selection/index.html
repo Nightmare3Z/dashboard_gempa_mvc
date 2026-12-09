@@ -1,0 +1,276 @@
+{% extends "layouts/base.html" %}
+
+{% block page_subtitle %}
+<p class="page-subtitle">
+    Pearson Correlation Heatmap &rarr; Feature Selection (Clustering) &rarr; Normalisasi Z-Score &rarr; Ekspor CSV Siap Split.
+</p>
+{% endblock %}
+
+{% block topbar_actions %}
+<div class="btn-group">
+    <a href="{{ url_for('dataset.view_clean') }}" class="btn btn-outline">Dataset Bersih</a>
+    {% if exists and ready_preview.exists %}
+    <a href="{{ url_for('feature_selection.download_ready_csv') }}" class="btn btn-primary">Unduh CSV Siap Split</a>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block content %}
+{% if not exists %}
+    <div class="card empty-state">
+        <h2>Dataset bersih <code>{{ clean_filename }}</code> belum tersedia</h2>
+        <p class="muted">
+            Jalankan proses cleaning terlebih dahulu melalui menu Upload &amp; Cleaning agar dataset bersih dapat dianalisis korelasinya.
+        </p>
+        <div class="mt-16">
+            <a href="{{ url_for('upload.index') }}" class="btn btn-primary">Buka Upload &amp; Cleaning</a>
+        </div>
+    </div>
+{% else %}
+    <!-- TAHAP 1: Correlation Heatmap (Pearson) & Pengaturan Threshold -->
+    <div class="card">
+        <div class="flex-between">
+            <div>
+                <h2 class="section-title">1. Correlation Heatmap (Pearson)</h2>
+                <p class="muted">
+                    Untuk tugas <strong>Clustering</strong> (tanpa kolom target), heatmap Pearson digunakan untuk mendeteksi
+                    pasangan fitur yang terlalu mirip / redundan (<code>|r| &ge; ambang batas</code>).
+                </p>
+            </div>
+            <a
+                href="data:image/png;base64,{{ heatmap_b64 }}"
+                download="correlation_heatmap_pearson.png"
+                class="btn btn-outline"
+            >Unduh Heatmap PNG</a>
+        </div>
+
+        <form method="POST" class="filter-bar mt-16">
+            <input type="hidden" name="action" value="apply_filter">
+
+            <div class="form-group">
+                <label>Metode Korelasi</label>
+                <input type="text" value="Pearson (Linear)" class="input-text" disabled>
+            </div>
+
+            <div class="form-group">
+                <label for="threshold">Ambang Batas Redundansi (|r| &ge;)</label>
+                <input
+                    id="threshold"
+                    name="threshold"
+                    type="number"
+                    step="0.05"
+                    min="0"
+                    max="1"
+                    value="{{ threshold }}"
+                    class="input-text"
+                >
+            </div>
+
+            <div class="form-group" style="justify-content: flex-end;">
+                <button type="submit" class="btn btn-outline">Terapkan Ambang Batas</button>
+            </div>
+        </form>
+
+        <div class="chart-frame mt-16">
+            <img
+                src="data:image/png;base64,{{ heatmap_b64 }}"
+                alt="Correlation Heatmap Pearson Dataset Bersih"
+                class="chart-img"
+            >
+        </div>
+
+        {% if high_corr_pairs %}
+        <div class="info-box warn mt-16">
+            <strong>Terdeteksi {{ high_corr_pairs|length }} pasangan fitur dengan korelasi tinggi (|r| &ge; {{ threshold }}):</strong>
+            <div>
+                {% for pair in high_corr_pairs %}
+                    <code>{{ pair.feature_1 }}</code> &harr; <code>{{ pair.feature_2 }}</code> (r = {{ "%.4f"|format(pair.correlation) }}){% if not loop.last %}, {% endif %}
+                {% endfor %}
+            </div>
+        </div>
+        {% else %}
+        <div class="info-box mt-16">
+            Tidak ada pasangan fitur yang melebihi ambang batas redundansi <code>|r| &ge; {{ threshold }}</code>.
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- TAHAP 2 & 3: Tabel Hasil Feature Selection -> Normalisasi Z-Score -> Simpan CSV -->
+    <div class="card mt-24">
+        <h2 class="section-title">2. Tabel Hasil Feature Selection &amp; 3. Normalisasi Z-Score</h2>
+        <p class="muted mb-16">
+            Alur sistem: <strong>(1) Feature Selection</strong> mengambil fitur yang dicentang,
+            lalu <strong>(2) Normalisasi Z-Score</strong> (Mean = 0, Std = 1) hanya diterapkan pada atribut yang dicentang
+            di kolom <em>Normalisasi Z-Score?</em>, kemudian disimpan ke <code>{{ ready_filename }}</code>.
+        </p>
+
+        <form method="POST">
+            <input type="hidden" name="action" value="process">
+            <input type="hidden" name="threshold" value="{{ threshold }}">
+
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Pilih Fitur</th>
+                            <th>Nama Atribut / Fitur</th>
+                            <th>Pasangan Korelasi Tertinggi</th>
+                            <th>Nilai r Maks</th>
+                            <th>|r| Maks</th>
+                            <th>Status (Batas |r| &ge; {{ threshold }})</th>
+                            <th>Normalisasi Z-Score?</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in feature_rows %}
+                        <tr>
+                            <td>
+                                <input
+                                    type="checkbox"
+                                    name="selected_features"
+                                    value="{{ row.feature }}"
+                                    {% if row.selected %}checked{% endif %}
+                                >
+                            </td>
+                            <td><strong>{{ row.feature }}</strong></td>
+                            <td><code>{{ row.max_pair }}</code></td>
+                            <td>{{ "%.4f"|format(row.max_correlation) }}</td>
+                            <td>{{ "%.4f"|format(row.max_abs_correlation) }}</td>
+                            <td>
+                                {% if row.is_redundant %}
+                                    <span class="badge-muted">Redundan (disarankan hapus)</span>
+                                {% else %}
+                                    <span class="badge-license">Aman / Terpilih</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <input
+                                    type="checkbox"
+                                    name="normalize_cols"
+                                    value="{{ row.feature }}"
+                                    {% if row.feature in suggested_norm %}checked{% endif %}
+                                >
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="norm-panel mt-16">
+                <div class="form-group" style="max-width: 360px;">
+                    <label>Metode Normalisasi</label>
+                    <input type="text" value="Z-Score Standardization (Mean = 0, Std = 1)" class="input-text" disabled>
+                </div>
+
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary">
+                        Jalankan Feature Selection &rarr; Z-Score &rarr; Simpan CSV
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <!-- TAHAP 4: Ringkasan & Pratinjau CSV Baru Siap Train-Test Split -->
+    {% if saved_meta and ready_preview.exists %}
+    <div class="card mt-24">
+        <div class="flex-between">
+            <div>
+                <h2 class="section-title">4. Dataset Siap Split / Clustering: <code>{{ saved_meta.output_filename }}</code></h2>
+                <p class="muted">
+                    Tersimpan pada {{ saved_meta.saved_at }} &middot; Korelasi: <strong>Pearson</strong> (|r| &ge; {{ saved_meta.threshold }})
+                    &middot; Normalisasi: <strong>{{ saved_meta.norm_method_label }}</strong>
+                </p>
+            </div>
+            <a href="{{ url_for('feature_selection.download_ready_csv') }}" class="btn btn-primary">Unduh CSV Siap Split</a>
+        </div>
+
+        <div class="grid-3 mt-16">
+            <div class="mini-stat">
+                <div class="muted">Jumlah Baris &amp; Kolom</div>
+                <strong>{{ "{:,}".format(saved_meta.total_rows) }} baris &middot; {{ saved_meta.total_cols }} kolom</strong>
+            </div>
+            <div class="mini-stat">
+                <div class="muted">Fitur Terpilih</div>
+                <strong>{{ saved_meta.selected_features|length }} fitur</strong>
+            </div>
+            <div class="mini-stat">
+                <div class="muted">Atribut Dinormalisasi (Z-Score)</div>
+                <strong>{{ saved_meta.normalized_cols|length }} atribut</strong>
+            </div>
+        </div>
+
+        {% if saved_meta.norm_stats %}
+        <h3 class="subsection-title mt-24">Perbandingan Mean &amp; Std Sebelum vs Sesudah Z-Score</h3>
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Atribut</th>
+                        <th>Mean Sebelum</th>
+                        <th>Std Sebelum</th>
+                        <th>Mean Sesudah</th>
+                        <th>Std Sesudah</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for st in saved_meta.norm_stats %}
+                    <tr>
+                        <td><strong>{{ st.kolom }}</strong></td>
+                        <td>{{ st.mean_sebelum }}</td>
+                        <td>{{ st.std_sebelum }}</td>
+                        <td>{{ st.mean_sesudah }}</td>
+                        <td>{{ st.std_sesudah }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% endif %}
+
+        <h3 class="subsection-title mt-24">Pratinjau Tabel <code>{{ ready_preview.filename }}</code></h3>
+        <div class="table-meta">
+            Menampilkan <strong>{{ ready_preview.start_index }}</strong> - <strong>{{ ready_preview.end_index }}</strong>
+            dari <strong>{{ "{:,}".format(ready_preview.total_rows) }}</strong> baris
+        </div>
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th class="col-num">#</th>
+                        {% for col in ready_preview.columns %}
+                            <th>{{ col }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in ready_preview.rows %}
+                    <tr>
+                        <td class="col-num">{{ ready_preview.start_index + loop.index0 }}</td>
+                        {% for col in ready_preview.columns %}
+                            <td>{{ row[col] }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% if ready_preview.total_pages > 1 %}
+        <nav class="pagination" aria-label="Pagination Dataset Ready">
+            <a
+                class="page-btn {% if ready_preview.page <= 1 %}disabled{% endif %}"
+                href="{{ url_for('feature_selection.index', ready_page=ready_preview.page - 1) }}"
+            >&lsaquo; Sebelumnya</a>
+            <span class="page-info">Halaman {{ ready_preview.page }} / {{ ready_preview.total_pages }}</span>
+            <a
+                class="page-btn {% if ready_preview.page >= ready_preview.total_pages %}disabled{% endif %}"
+                href="{{ url_for('feature_selection.index', ready_page=ready_preview.page + 1) }}"
+            >Berikutnya &rsaquo;</a>
+        </nav>
+        {% endif %}
+    </div>
+    {% endif %}
+{% endif %}
+{% endblock %}

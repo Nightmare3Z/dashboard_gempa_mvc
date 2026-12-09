@@ -1,0 +1,132 @@
+{% extends "layouts/base.html" %}
+
+{% block page_subtitle %}
+<p class="page-subtitle">Sumber file: <code>{{ subtitle }}</code></p>
+{% endblock %}
+
+{% block topbar_actions %}
+<div class="btn-group">
+    <a href="{{ url_for('dataset.view_raw') }}" class="btn {% if dataset_type == 'raw' %}btn-primary{% else %}btn-outline{% endif %}">Dataset Mentah</a>
+    <a href="{{ url_for('dataset.view_clean') }}" class="btn {% if dataset_type == 'clean' %}btn-primary{% else %}btn-outline{% endif %}">Dataset Bersih</a>
+    <a href="{{ url_for('dataset.add_row_form') }}" class="btn btn-outline">+ Tambah Baris</a>
+    {% if data.exists %}
+    <a href="{{ url_for('dataset.download_dataset', dataset_type=dataset_type) }}" class="btn btn-ghost">Unduh CSV</a>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block content %}
+{% if not data.exists %}
+    <div class="card empty-state">
+        <h2>File <code>{{ data.filename }}</code> belum tersedia</h2>
+        <p class="muted">
+            Letakkan file <code>global_earthquakes_seismic.csv</code> di folder <code>data/</code>
+            atau upload dataset mentah melalui halaman Upload &amp; Cleaning.
+        </p>
+        <div class="mt-16">
+            <a href="{{ url_for('upload.index') }}" class="btn btn-primary">Upload Dataset Sekarang</a>
+        </div>
+    </div>
+{% else %}
+    <div class="card">
+        <form method="GET" class="table-toolbar">
+            <div class="toolbar-left">
+                <input
+                    type="text"
+                    name="search"
+                    value="{{ data.search }}"
+                    placeholder="Cari data di seluruh kolom..."
+                    class="input-text"
+                >
+                <button type="submit" class="btn btn-primary">Cari</button>
+                {% if data.search %}
+                    <a href="{{ url_for('dataset.view_' + dataset_type, per_page=data.per_page) }}" class="btn btn-ghost">Reset</a>
+                {% endif %}
+            </div>
+
+            <div class="toolbar-right">
+                <label for="per_page" class="muted">Baris per halaman:</label>
+                <select name="per_page" id="per_page" class="input-select" onchange="this.form.submit()">
+                    {% for opt in per_page_options %}
+                        <option value="{{ opt }}" {% if opt == data.per_page %}selected{% endif %}>{{ opt }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </form>
+
+        <div class="table-meta">
+            Menampilkan <strong>{{ data.start_index }}</strong> - <strong>{{ data.end_index }}</strong>
+            dari <strong>{{ "{:,}".format(data.filtered_rows) }}</strong> baris
+            {% if data.search %}
+                (difilter dari total {{ "{:,}".format(data.total_rows) }} baris)
+            {% endif %}
+            &middot; {{ data.columns|length }} kolom
+        </div>
+
+        <div class="table-responsive">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th class="col-num">#</th>
+                        {% for col in data.columns %}
+                            <th>{{ col }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% if data.rows %}
+                        {% for row in data.rows %}
+                            <tr>
+                                <td class="col-num">{{ data.start_index + loop.index0 }}</td>
+                                {% for col in data.columns %}
+                                    <td title="{{ row[col] }}">{{ row[col] }}</td>
+                                {% endfor %}
+                            </tr>
+                        {% endfor %}
+                    {% else %}
+                        <tr>
+                            <td colspan="{{ data.columns|length + 1 }}" class="text-center muted">
+                                Tidak ada data yang cocok dengan kata kunci pencarian.
+                            </td>
+                        </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+
+        {% if data.total_pages > 1 %}
+        {% set endpoint = 'dataset.view_' + dataset_type %}
+        {% set start_page = [1, data.page - 2]|max %}
+        {% set end_page = [data.total_pages, data.page + 2]|min %}
+        <nav class="pagination" aria-label="Pagination Tabel">
+            <a
+                class="page-btn {% if data.page <= 1 %}disabled{% endif %}"
+                href="{{ url_for(endpoint, page=1, per_page=data.per_page, search=data.search) }}"
+            >&laquo; Awal</a>
+            <a
+                class="page-btn {% if data.page <= 1 %}disabled{% endif %}"
+                href="{{ url_for(endpoint, page=data.page - 1, per_page=data.per_page, search=data.search) }}"
+            >&lsaquo; Sebelumnya</a>
+
+            {% for p in range(start_page, end_page + 1) %}
+                <a
+                    class="page-btn {% if p == data.page %}active{% endif %}"
+                    href="{{ url_for(endpoint, page=p, per_page=data.per_page, search=data.search) }}"
+                >{{ p }}</a>
+            {% endfor %}
+
+            <a
+                class="page-btn {% if data.page >= data.total_pages %}disabled{% endif %}"
+                href="{{ url_for(endpoint, page=data.page + 1, per_page=data.per_page, search=data.search) }}"
+            >Berikutnya &rsaquo;</a>
+            <a
+                class="page-btn {% if data.page >= data.total_pages %}disabled{% endif %}"
+                href="{{ url_for(endpoint, page=data.total_pages, per_page=data.per_page, search=data.search) }}"
+            >Akhir &raquo;</a>
+
+            <span class="page-info">Halaman {{ data.page }} / {{ data.total_pages }}</span>
+        </nav>
+        {% endif %}
+    </div>
+{% endif %}
+{% endblock %}

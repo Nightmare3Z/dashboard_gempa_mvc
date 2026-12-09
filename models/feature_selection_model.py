@@ -18,22 +18,14 @@ from config import Config
 
 class FeatureSelectionModel:
     """
-    Model untuk tahap Feature Selection (berbasis Correlation Heatmap),
-    Normalisasi atribut terpilih (setelah Feature Selection), dan
-    penyimpanan dataset siap Train-Test Split (global_earthquakes_seismic_ready.csv).
+    Model untuk tahap Feature Selection (Unsupervised / Clustering berbasis Pearson
+    Correlation Heatmap untuk mendeteksi multikolinearitas/redundansi antar fitur),
+    Normalisasi Z-Score (setelah Feature Selection), dan ekspor CSV siap pakai.
     """
 
-    CORR_METHODS = {
-        "pearson": "Pearson (Linear)",
-        "spearman": "Spearman (Monotonik / Ordinal)",
-    }
-
-    NORM_METHODS = {
-        "minmax": "Min-Max Scaling (0 - 1)",
-        "standard": "Z-Score Standardization (Mean=0, Std=1)",
-        "robust": "Robust Scaling (Median & IQR)",
-        "none": "Tanpa Normalisasi",
-    }
+    CORR_METHOD = "pearson"
+    NORM_METHOD = "zscore"
+    NORM_METHOD_LABEL = "Z-Score Standardization (Mean = 0, Std = 1)"
 
     @staticmethod
     def _fig_to_base64(fig: plt.Figure) -> str:
@@ -55,32 +47,24 @@ class FeatureSelectionModel:
         return list(df.select_dtypes(include=[np.number]).columns)
 
     @staticmethod
-    def suggest_normalizable_columns(df: pd.DataFrame, exclude_cols: List[str]) -> List[str]:
+    def suggest_normalizable_columns(df: pd.DataFrame) -> List[str]:
         """
-        Menyarankan atribut numerik kontinu/non-biner untuk dinormalisasi
-        (mengecualikan target dan kolom one-hot biner 0/1).
+        Menyarankan atribut numerik kontinu/non-biner untuk dinormalisasi Z-Score
+        (mengecualikan kolom one-hot biner murni 0/1 sebagai default, namun tetap bisa diubah user).
         """
         suggested: List[str] = []
         for col in df.select_dtypes(include=[np.number]).columns:
-            if col in exclude_cols:
-                continue
             unique_vals = set(df[col].dropna().unique().tolist())
-            # Lewati kolom biner murni {0, 1} hasil one-hot encoding sebagai default
             if unique_vals.issubset({0, 1, 0.0, 1.0}):
                 continue
             suggested.append(col)
         return suggested
 
     @classmethod
-    def generate_correlation_heatmap(
-        cls,
-        df: pd.DataFrame,
-        method: str = "pearson",
-    ) -> Tuple[str, pd.DataFrame]:
-        """Membuat matriks korelasi dan gambar Correlation Heatmap (base64 PNG)."""
-        corr_method = method if method in cls.CORR_METHODS else "pearson"
+    def generate_correlation_heatmap(cls, df: pd.DataFrame) -> Tuple[str, pd.DataFrame]:
+        """Membuat matriks korelasi Pearson dan gambar Correlation Heatmap (base64 PNG)."""
         numeric_df = df.select_dtypes(include=[np.number])
-        corr_matrix = numeric_df.corr(method=corr_method).fillna(0.0)
+        corr_matrix = numeric_df.corr(method=cls.CORR_METHOD).fillna(0.0)
 
         n_cols = len(corr_matrix.columns)
         fig_size = max(8, min(20, n_cols * 0.85))
@@ -103,7 +87,7 @@ class FeatureSelectionModel:
             ax=ax,
         )
         ax.set_title(
-            f"Correlation Heatmap ({corr_method.capitalize()}) — Dataset Bersih",
+            "Correlation Heatmap (Pearson) — Dataset Bersih",
             fontsize=12,
             fontweight="bold",
             pad=14,
@@ -115,89 +99,94 @@ class FeatureSelectionModel:
         return cls._fig_to_base64(fig), corr_matrix
 
     @staticmethod
-    def build_feature_ranking(
+    def build_clustering_feature_table(
         corr_matrix: pd.DataFrame,
-        target_col: str,
-        threshold: float = 0.10,
+        threshold: float = 0.80,
         manual_selected: Optional[List[str]] = None,
-    ) -> List[Dict[str, Any]]:
+    ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
         """
-        Menyusun tabel hasil feature selection berdasarkan korelasi terhadap kolom target.
+        Menyusun tabel hasil feature selection untuk Clustering (tanpa kolom target)
+        berdasarkan deteksi multikolinearitas/redundansi dari matriks korelasi Pearson.
+        Jika dua fitur memiliki |r| >= threshold, fitur kedua ditandai redundan secara otomatis.
         """
-        if target_col not in corr_matrix.columns:
-            return []
+        cols = list(corr_matrix.columns)
+        redundant_set = set()
+        high_corr_pairs: List[Dict[str, Any]] = []
 
-        target_corr = corr_matrix[target_col].drop(labels=[target_col], errors="ignore")
+        # Cari pasangan fitur dengan |r| >= threshold (segitiga atas matriks)
+        for i in range(len(cols)):
+            for j in range(i + 1, len(cols)):
+                c1, c2 = cols[i], cols[j]
+                r_val = float(corr_matrix.loc[c1, c2])
+                if abs(r_val) >= threshold:
+                    redundant_set.add(c2)
+                    high_corr_pairs.append(
+                        {
+                            "feature_1": c1,
+                            "feature_2": c2,
+                            "correlation": round(r_val, 4),
+                            "abs_correlation": round(abs(r_val), 4),
+                            "rekomendasi_hapus": c2,
+                        }
+                    )
+
+        high_corr_pairs.sort(key=lambda item: item["abs_correlation"], reverse=True)
+
         rows: List[Dict[str, Any]] = []
+        for col in cols:
+            others = corr_matrix[col].drop(labels=[col], errors="ignore")
+            if others.empty:
+                max_pair = "-"
+                max_r = 0.0
+                max_abs_r = 0.0
+            else:
+                abs_others = others.abs()
+                max_pair = str(abs_others.idxmax())
+                max_r = float(others[max_pair])
+                max_abs_r = abs(max_r)
 
-        for feat, val in target_corr.items():
-            r_val = float(val) if pd.notna(val) else 0.0
-            abs_r = abs(r_val)
-            passes_threshold = abs_r >= threshold
-
+            is_redundant = col in redundant_set
             if manual_selected is not None:
-                is_selected = feat in manual_selected
+                is_selected = col in manual_selected
             else:
-                is_selected = passes_threshold
-
-            if abs_r >= 0.7:
-                strength = "Sangat Kuat"
-            elif abs_r >= 0.4:
-                strength = "Kuat"
-            elif abs_r >= 0.2:
-                strength = "Sedang"
-            elif abs_r >= 0.1:
-                strength = "Lemah"
-            else:
-                strength = "Sangat Lemah"
+                is_selected = not is_redundant
 
             rows.append(
                 {
-                    "feature": feat,
-                    "correlation": round(r_val, 4),
-                    "abs_correlation": round(abs_r, 4),
-                    "strength": strength,
-                    "passes_threshold": passes_threshold,
+                    "feature": col,
+                    "max_pair": max_pair,
+                    "max_correlation": round(max_r, 4),
+                    "max_abs_correlation": round(max_abs_r, 4),
+                    "is_redundant": is_redundant,
                     "selected": is_selected,
                 }
             )
 
-        rows.sort(key=lambda item: item["abs_correlation"], reverse=True)
-        return rows
+        rows.sort(key=lambda item: item["max_abs_correlation"], reverse=True)
+        return rows, high_corr_pairs
 
     @staticmethod
-    def _normalize_series(series: pd.Series, method: str) -> pd.Series:
-        """Menormalisasi satu kolom numerik dengan metode Min-Max, Standard, atau Robust."""
+    def _zscore_normalize(series: pd.Series) -> pd.Series:
+        """Menormalisasi satu kolom numerik dengan metode Z-Score Standardization."""
         s = pd.to_numeric(series, errors="coerce")
-        if method == "minmax":
-            min_v, max_v = s.min(), s.max()
-            denom = max_v - min_v
-            return (s - min_v) / denom if denom != 0 else pd.Series(0.0, index=s.index)
-        if method == "standard":
-            mean_v, std_v = s.mean(), s.std(ddof=0)
-            return (s - mean_v) / std_v if std_v != 0 else pd.Series(0.0, index=s.index)
-        if method == "robust":
-            median_v = s.median()
-            q1, q3 = s.quantile(0.25), s.quantile(0.75)
-            iqr = q3 - q1
-            return (s - median_v) / iqr if iqr != 0 else pd.Series(0.0, index=s.index)
-        return s
+        mean_v = s.mean()
+        std_v = s.std(ddof=0)
+        if std_v == 0 or pd.isna(std_v):
+            return pd.Series(0.0, index=s.index)
+        return (s - mean_v) / std_v
 
     @classmethod
     def run_selection_and_normalization(
         cls,
-        target_col: str,
         selected_features: List[str],
         normalize_cols: List[str],
-        norm_method: str = "minmax",
-        corr_method: str = "pearson",
-        threshold: float = 0.10,
+        threshold: float = 0.80,
     ) -> Dict[str, Any]:
         """
         Tahap berurutan:
-        1. Feature Selection: ambil hanya selected_features + target_col dari dataset bersih.
-        2. Normalisasi: terapkan normalisasi hanya pada normalize_cols yang ada di selected_features.
-        3. Simpan hasil ke data/global_earthquakes_seismic_ready.csv (siap train-test split).
+        1. Feature Selection terlebih dahulu: ambil hanya selected_features dari dataset bersih.
+        2. Normalisasi Z-Score: terapkan hanya pada normalize_cols yang ada di selected_features.
+        3. Simpan hasil ke data/global_earthquakes_seismic_ready.csv (siap clustering / train-test split).
         """
         df = cls.load_clean_dataframe()
         if df is None:
@@ -205,52 +194,45 @@ class FeatureSelectionModel:
                 f"File {Config.CLEAN_DATASET_FILENAME} belum tersedia. Jalankan cleaning terlebih dahulu."
             )
 
-        if target_col not in df.columns:
-            raise ValueError(f"Kolom target '{target_col}' tidak ditemukan di dataset bersih.")
-
-        # Pastikan fitur valid dan tidak memuat kolom target
-        valid_features = [c for c in selected_features if c in df.columns and c != target_col]
+        valid_features = [c for c in selected_features if c in df.columns]
         if not valid_features:
-            raise ValueError("Pilih minimal 1 fitur untuk dilanjutkan ke tahap normalisasi dan ekspor CSV.")
+            raise ValueError("Pilih minimal 1 fitur untuk dilanjutkan ke tahap normalisasi Z-Score dan ekspor CSV.")
 
         # LANGKAH 1: Feature Selection terlebih dahulu
-        df_ready = df[valid_features + [target_col]].copy()
+        df_ready = df[valid_features].copy()
 
-        # LANGKAH 2: Normalisasi atribut terpilih (setelah Feature Selection)
-        method = norm_method if norm_method in cls.NORM_METHODS else "minmax"
+        # LANGKAH 2: Normalisasi Z-Score setelah Feature Selection
         actual_norm_cols = [c for c in normalize_cols if c in valid_features]
         norm_stats: List[Dict[str, Any]] = []
 
-        if method != "none":
-            for col in actual_norm_cols:
-                before_s = pd.to_numeric(df_ready[col], errors="coerce")
-                after_s = cls._normalize_series(before_s, method)
-                df_ready[col] = after_s.round(6)
+        for col in actual_norm_cols:
+            before_s = pd.to_numeric(df_ready[col], errors="coerce")
+            after_s = cls._zscore_normalize(before_s)
+            df_ready[col] = after_s.round(6)
 
-                norm_stats.append(
-                    {
-                        "kolom": col,
-                        "min_sebelum": round(float(before_s.min()), 4),
-                        "max_sebelum": round(float(before_s.max()), 4),
-                        "min_sesudah": round(float(after_s.min()), 4),
-                        "max_sesudah": round(float(after_s.max()), 4),
-                        "metode": cls.NORM_METHODS[method],
-                    }
-                )
+            norm_stats.append(
+                {
+                    "kolom": col,
+                    "mean_sebelum": round(float(before_s.mean()), 4),
+                    "std_sebelum": round(float(before_s.std(ddof=0)), 4),
+                    "mean_sesudah": round(float(after_s.mean()), 4),
+                    "std_sesudah": round(float(after_s.std(ddof=0)), 4),
+                    "metode": cls.NORM_METHOD_LABEL,
+                }
+            )
 
-        # LANGKAH 3: Simpan ke CSV baru yang siap untuk Train-Test Split
+        # LANGKAH 3: Simpan ke CSV baru yang siap dipakai untuk Clustering / Train-Test Split
         Config.ensure_directories()
         df_ready.to_csv(Config.READY_DATASET_PATH, index=False)
 
         meta = {
             "output_filename": Config.READY_DATASET_FILENAME,
-            "target_col": target_col,
-            "corr_method": corr_method,
+            "corr_method": cls.CORR_METHOD,
             "threshold": threshold,
             "selected_features": valid_features,
-            "normalized_cols": actual_norm_cols if method != "none" else [],
-            "norm_method": method,
-            "norm_method_label": cls.NORM_METHODS[method],
+            "normalized_cols": actual_norm_cols,
+            "norm_method": cls.NORM_METHOD,
+            "norm_method_label": cls.NORM_METHOD_LABEL,
             "total_rows": int(len(df_ready)),
             "total_cols": int(len(df_ready.columns)),
             "norm_stats": norm_stats,
