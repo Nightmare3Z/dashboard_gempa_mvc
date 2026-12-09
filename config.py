@@ -1,7 +1,26 @@
 import os
+import shutil
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
+
+
+def _is_writable_dir(path: Path) -> bool:
+    """Mengecek apakah direktori bisa ditulis (untuk mendeteksi lingkungan serverless read-only seperti Vercel/Lambda)."""
+    if os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"):
+        return False
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".write_probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+_IS_LOCAL_WRITABLE = _is_writable_dir(BASE_DIR / "data")
+_RUNTIME_BASE = BASE_DIR if _IS_LOCAL_WRITABLE else Path("/tmp/dashboard_gempa_mvc")
 
 
 class Config:
@@ -9,8 +28,15 @@ class Config:
 
     SECRET_KEY = os.environ.get("SECRET_KEY", "dev-secret-key-ubah-di-produksi")
 
-    # Direktori penyimpanan dataset & template Excel
-    DATA_DIR = BASE_DIR / "data"
+    # Direktori bawaan proyek (read-only di Vercel/Lambda)
+    BUNDLED_DATA_DIR = BASE_DIR / "data"
+    BUNDLED_TEMPLATE_DIR = BASE_DIR / "storage" / "templates_excel"
+
+    # Direktori aktif yang selalu writable (folder proyek di lokal, /tmp di serverless)
+    IS_READONLY_FS = not _IS_LOCAL_WRITABLE
+    DATA_DIR = _RUNTIME_BASE / "data"
+    STORAGE_DIR = _RUNTIME_BASE / "storage"
+
     RAW_DATASET_FILENAME = "global_earthquakes_seismic.csv"
     CLEAN_DATASET_FILENAME = "global_earthquakes_seismic_clean.csv"
     READY_DATASET_FILENAME = "global_earthquakes_seismic_ready.csv"
@@ -18,9 +44,9 @@ class Config:
     CLEAN_DATASET_PATH = DATA_DIR / CLEAN_DATASET_FILENAME
     READY_DATASET_PATH = DATA_DIR / READY_DATASET_FILENAME
 
-    TEMPLATE_DIR = BASE_DIR / "storage" / "templates_excel"
+    TEMPLATE_DIR = STORAGE_DIR / "templates_excel"
     TEMPLATE_META_PATH = TEMPLATE_DIR / "template_meta.json"
-    FEATURE_SELECTION_META_PATH = BASE_DIR / "storage" / "feature_selection_meta.json"
+    FEATURE_SELECTION_META_PATH = STORAGE_DIR / "feature_selection_meta.json"
 
     # Batas ukuran upload (50 MB)
     MAX_CONTENT_LENGTH = 50 * 1024 * 1024
@@ -97,5 +123,21 @@ class Config:
 
     @classmethod
     def ensure_directories(cls):
+        """Memastikan folder writable siap dan menyalin dataset bawaan ke /tmp jika di serverless."""
         cls.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        cls.STORAGE_DIR.mkdir(parents=True, exist_ok=True)
         cls.TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
+
+        # Jika berjalan di read-only filesystem (mis. Vercel /var/task), salin file awal ke /tmp
+        if cls.IS_READONLY_FS:
+            if cls.BUNDLED_DATA_DIR.exists():
+                for src in cls.BUNDLED_DATA_DIR.glob("*.csv"):
+                    dst = cls.DATA_DIR / src.name
+                    if not dst.exists():
+                        shutil.copy2(src, dst)
+            if cls.BUNDLED_TEMPLATE_DIR.exists():
+                for src in cls.BUNDLED_TEMPLATE_DIR.iterdir():
+                    if src.is_file() and src.name != ".gitkeep":
+                        dst = cls.TEMPLATE_DIR / src.name
+                        if not dst.exists():
+                            shutil.copy2(src, dst)
