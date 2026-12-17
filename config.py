@@ -48,6 +48,14 @@ class Config:
     TEMPLATE_META_PATH = TEMPLATE_DIR / "template_meta.json"
     FEATURE_SELECTION_META_PATH = STORAGE_DIR / "feature_selection_meta.json"
 
+    # Direktori penyimpanan hasil split & evaluasi model clustering
+    MODELING_DIR = STORAGE_DIR / "modeling"
+    MODELING_SOURCE_PATH = MODELING_DIR / "source_dataset.csv"
+    TRAIN_DATA_PATH = MODELING_DIR / "train_data.csv"
+    TEST_DATA_PATH = MODELING_DIR / "test_data.csv"
+    SPLIT_META_PATH = MODELING_DIR / "split_meta.json"
+    MODEL_RESULTS_PATH = MODELING_DIR / "model_results.json"
+
     # Batas ukuran upload (50 MB)
     MAX_CONTENT_LENGTH = 50 * 1024 * 1024
 
@@ -102,6 +110,12 @@ class Config:
             "section": "Analisis",
         },
         {
+            "label": "Penyusunan Model",
+            "endpoint": "modeling.index",
+            "icon": "cpu",
+            "section": "Modeling",
+        },
+        {
             "label": "Tambah Baris",
             "endpoint": "dataset.add_row_form",
             "icon": "plus",
@@ -127,6 +141,7 @@ class Config:
         cls.DATA_DIR.mkdir(parents=True, exist_ok=True)
         cls.STORAGE_DIR.mkdir(parents=True, exist_ok=True)
         cls.TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
+        cls.MODELING_DIR.mkdir(parents=True, exist_ok=True)
 
         # Jika berjalan di read-only filesystem (mis. Vercel /var/task), salin file awal ke /tmp
         if cls.IS_READONLY_FS:

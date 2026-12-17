@@ -1,0 +1,410 @@
+{% extends "layouts/base.html" %}
+
+{% block page_subtitle %}
+<p class="page-subtitle">
+    Upload dataset siap split, atur Train-Test Split, lalu jalankan K-Means, GMM, dan DBSCAN secara terpisah dalam satu halaman.
+</p>
+{% endblock %}
+
+{% block topbar_actions %}
+<div class="btn-group">
+    <a href="{{ url_for('feature_selection.index') }}" class="btn btn-outline">Feature Selection</a>
+    {% if results %}
+    <form method="POST" action="{{ url_for('modeling.reset_results') }}" onsubmit="return confirm('Reset semua hasil evaluasi model?');">
+        <button type="submit" class="btn btn-danger">Reset Hasil Model</button>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}
+
+{% block content %}
+<!-- LANGKAH 1: Upload Dataset & Pengaturan Train-Test Split -->
+<div class="grid-2">
+    <div class="card">
+        <h2 class="section-title">1A. Sumber Dataset Siap Split</h2>
+        <p class="muted">
+            Upload file CSV/Excel yang sudah bersih &amp; ternormalisasi, atau gunakan langsung hasil dari halaman Feature Selection.
+        </p>
+
+        <form method="POST" action="{{ url_for('modeling.upload_source') }}" enctype="multipart/form-data" class="stack-form mt-16">
+            <input type="hidden" name="source_action" value="upload">
+            <div class="form-group">
+                <label for="ready_dataset_file">Upload Dataset (.csv, .xlsx, .xls)</label>
+                <input
+                    type="file"
+                    id="ready_dataset_file"
+                    name="ready_dataset_file"
+                    accept=".csv,.xlsx,.xls"
+                    class="input-file"
+                    required
+                >
+            </div>
+            <button type="submit" class="btn btn-primary">Upload Dataset Siap Split</button>
+        </form>
+
+        {% if source_info.ready_available %}
+        <div class="divider"></div>
+        <form method="POST" action="{{ url_for('modeling.upload_source') }}">
+            <input type="hidden" name="source_action" value="use_ready">
+            <button type="submit" class="btn btn-outline" style="width: 100%;">
+                Gunakan <code>{{ source_info.ready_filename }}</code> (Hasil Feature Selection)
+            </button>
+        </form>
+        {% endif %}
+
+        {% if source_info.exists %}
+        <div class="info-box mt-16">
+            <div><strong>Status Sumber:</strong> Siap di-split</div>
+            <div><strong>Ukuran:</strong> {{ "{:,}".format(source_info.rows) }} baris &middot; {{ source_info.cols }} kolom ({{ source_info.numeric_cols|length }} numerik)</div>
+        </div>
+        {% endif %}
+    </div>
+
+    <div class="card">
+        <h2 class="section-title">1B. Pengaturan Train-Test Split</h2>
+        <p class="muted">
+            Atur rasio data uji, <code>random_state</code>, dan opsi <code>stratify</code> sebelum menjalankan model.
+        </p>
+
+        <form method="POST" action="{{ url_for('modeling.run_split') }}" class="stack-form mt-16">
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="test_size_pct">Persentase Test (%)</label>
+                    <input
+                        id="test_size_pct"
+                        name="test_size_pct"
+                        type="number"
+                        step="1"
+                        min="5"
+                        max="50"
+                        value="{{ split_meta.test_size_pct if split_meta else 20 }}"
+                        class="input-text"
+                        required
+                    >
+                    <small class="muted">Contoh: 20 = 80% Train / 20% Test</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="random_state">Random State</label>
+                    <input
+                        id="random_state"
+                        name="random_state"
+                        type="number"
+                        step="1"
+                        value="{{ split_meta.random_state if split_meta else 42 }}"
+                        class="input-text"
+                        required
+                    >
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label for="stratify_col">Stratify (Opsional)</label>
+                <select id="stratify_col" name="stratify_col" class="input-select">
+                    <option value="">Tidak pakai Stratify (None)</option>
+                    {% for cand in source_info.stratify_candidates %}
+                        <option
+                            value="{{ cand.col }}"
+                            {% if split_meta and split_meta.stratify_col == cand.col %}selected{% endif %}
+                        >
+                            {{ cand.col }} ({{ cand.n_classes }} kelas, min {{ cand.min_count }} data)
+                        </option>
+                    {% endfor %}
+                </select>
+                <small class="muted">Hanya kolom diskrit (&le; 30 kelas dengan minimal 2 data/kelas) yang dapat di-stratify.</small>
+            </div>
+
+            <button type="submit" class="btn btn-primary" {% if not source_info.exists %}disabled{% endif %}>
+                Jalankan Train-Test Split
+            </button>
+        </form>
+
+        {% if split_meta %}
+        <div class="info-box mt-16">
+            <div><strong>Split Aktif ({{ split_meta.split_at }}):</strong></div>
+            <div>
+                Train: <strong>{{ "{:,}".format(split_meta.train_rows) }}</strong> ({{ split_meta.train_size_pct }}%) &middot;
+                Test: <strong>{{ "{:,}".format(split_meta.test_rows) }}</strong> ({{ split_meta.test_size_pct }}%)
+            </div>
+            <div>
+                Random State: <strong>{{ split_meta.random_state }}</strong> &middot;
+                Stratify: <code>{{ split_meta.stratify_col }}</code>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- LANGKAH 2: Konfigurasi & Start Terpisah Per Model -->
+<div class="mt-24">
+    <h2 class="section-title">2. Penyusunan &amp; Eksekusi Model Clustering (Start Per Model)</h2>
+    <p class="muted mb-16">
+        Setiap model dijalankan secara terpisah. Hasil tiap model otomatis disimpan ke <code>model_results.json</code>
+        sehingga menjalankan satu model tidak menimpa hasil model lainnya.
+    </p>
+
+    <div class="grid-3">
+        <!-- K-MEANS -->
+        <div class="card model-card">
+            <div class="flex-between">
+                <h3 class="subsection-title" style="margin: 0;">K-Means Clustering</h3>
+                {% if 'kmeans' in results %}
+                    <span class="badge-license">Tersimpan</span>
+                {% else %}
+                    <span class="badge-muted">Belum dijalankan</span>
+                {% endif %}
+            </div>
+
+            <form method="POST" action="{{ url_for('modeling.run_model', model_key='kmeans') }}" class="stack-form mt-16">
+                <div class="form-group">
+                    <label for="km_n_clusters">n_clusters (Jumlah Cluster)</label>
+                    <input id="km_n_clusters" name="n_clusters" type="number" min="2" max="50" value="{{ model_params.kmeans.n_clusters }}" class="input-text" required>
+                </div>
+                <div class="form-group">
+                    <label for="km_init">init</label>
+                    <select id="km_init" name="init" class="input-select">
+                        <option value="k-means++" {% if model_params.kmeans.init == 'k-means++' %}selected{% endif %}>k-means++</option>
+                        <option value="random" {% if model_params.kmeans.init == 'random' %}selected{% endif %}>random</option>
+                    </select>
+                </div>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="km_n_init">n_init</label>
+                        <input id="km_n_init" name="n_init" type="number" min="1" max="100" value="{{ model_params.kmeans.n_init }}" class="input-text" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="km_max_iter">max_iter</label>
+                        <input id="km_max_iter" name="max_iter" type="number" min="10" max="2000" value="{{ model_params.kmeans.max_iter }}" class="input-text" required>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="km_random_state">random_state</label>
+                    <input id="km_random_state" name="random_state" type="number" value="{{ model_params.kmeans.random_state }}" class="input-text" required>
+                </div>
+
+                <button type="submit" class="btn btn-primary" {% if not split_meta %}disabled{% endif %}>
+                    Start K-Means
+                </button>
+            </form>
+
+            {% if 'kmeans' in results %}
+            {% set r = results['kmeans'] %}
+            <div class="model-result-box mt-16">
+                <div class="muted" style="font-size: 0.8rem;">Terakhir: {{ r.run_at }} ({{ r.elapsed_sec }} dtk)</div>
+                <div class="metric-grid mt-16">
+                    <div class="metric-box">
+                        <span>SS (Train / Test)</span>
+                        <strong>{{ r.train_metrics.silhouette if r.train_metrics.silhouette is not none else 'N/A' }} / {{ r.test_metrics.silhouette if r.test_metrics.silhouette is not none else 'N/A' }}</strong>
+                    </div>
+                    <div class="metric-box">
+                        <span>DBI (Train / Test)</span>
+                        <strong>{{ r.train_metrics.dbi if r.train_metrics.dbi is not none else 'N/A' }} / {{ r.test_metrics.dbi if r.test_metrics.dbi is not none else 'N/A' }}</strong>
+                    </div>
+                    <div class="metric-box">
+                        <span>CHI (Train / Test)</span>
+                        <strong>{{ r.train_metrics.chi if r.train_metrics.chi is not none else 'N/A' }} / {{ r.test_metrics.chi if r.test_metrics.chi is not none else 'N/A' }}</strong>
+                    </div>
+                </div>
+                {% if r.train_metrics.note %}
+                <p class="muted" style="font-size: 0.8rem; margin: 8px 0 0;">{{ r.train_metrics.note }}</p>
+                {% endif %}
+                <div class="mt-16">
+                    <a href="{{ url_for('modeling.download_cluster_csv', model_key='kmeans') }}" class="btn btn-outline" style="width: 100%;">Unduh Hasil Cluster CSV</a>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- GMM -->
+        <div class="card model-card">
+            <div class="flex-between">
+                <h3 class="subsection-title" style="margin: 0;">Gaussian Mixture (GMM)</h3>
+                {% if 'gmm' in results %}
+                    <span class="badge-license">Tersimpan</span>
+                {% else %}
+                    <span class="badge-muted">Belum dijalankan</span>
+                {% endif %}
+            </div>
+
+            <form method="POST" action="{{ url_for('modeling.run_model', model_key='gmm') }}" class="stack-form mt-16">
+                <div class="form-group">
+                    <label for="gmm_n_components">n_components (Jumlah Cluster)</label>
+                    <input id="gmm_n_components" name="n_components" type="number" min="2" max="50" value="{{ model_params.gmm.n_components }}" class="input-text" required>
+                </div>
+                <div class="form-group">
+                    <label for="gmm_cov">covariance_type</label>
+                    <select id="gmm_cov" name="covariance_type" class="input-select">
+                        {% for opt in ['full', 'tied', 'diag', 'spherical'] %}
+                        <option value="{{ opt }}" {% if model_params.gmm.covariance_type == opt %}selected{% endif %}>{{ opt }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="gmm_max_iter">max_iter</label>
+                        <input id="gmm_max_iter" name="max_iter" type="number" min="10" max="2000" value="{{ model_params.gmm.max_iter }}" class="input-text" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="gmm_n_init">n_init</label>
+                        <input id="gmm_n_init" name="n_init" type="number" min="1" max="50" value="{{ model_params.gmm.n_init }}" class="input-text" required>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="gmm_random_state">random_state</label>
+                    <input id="gmm_random_state" name="random_state" type="number" value="{{ model_params.gmm.random_state }}" class="input-text" required>
+                </div>
+
+                <button type="submit" class="btn btn-primary" {% if not split_meta %}disabled{% endif %}>
+                    Start GMM
+                </button>
+            </form>
+
+            {% if 'gmm' in results %}
+            {% set r = results['gmm'] %}
+            <div class="model-result-box mt-16">
+                <div class="muted" style="font-size: 0.8rem;">Terakhir: {{ r.run_at }} ({{ r.elapsed_sec }} dtk)</div>
+                <div class="metric-grid mt-16">
+                    <div class="metric-box">
+                        <span>SS (Train / Test)</span>
+                        <strong>{{ r.train_metrics.silhouette if r.train_metrics.silhouette is not none else 'N/A' }} / {{ r.test_metrics.silhouette if r.test_metrics.silhouette is not none else 'N/A' }}</strong>
+                    </div>
+                    <div class="metric-box">
+                        <span>DBI (Train / Test)</span>
+                        <strong>{{ r.train_metrics.dbi if r.train_metrics.dbi is not none else 'N/A' }} / {{ r.test_metrics.dbi if r.test_metrics.dbi is not none else 'N/A' }}</strong>
+                    </div>
+                    <div class="metric-box">
+                        <span>CHI (Train / Test)</span>
+                        <strong>{{ r.train_metrics.chi if r.train_metrics.chi is not none else 'N/A' }} / {{ r.test_metrics.chi if r.test_metrics.chi is not none else 'N/A' }}</strong>
+                    </div>
+                </div>
+                {% if r.train_metrics.note %}
+                <p class="muted" style="font-size: 0.8rem; margin: 8px 0 0;">{{ r.train_metrics.note }}</p>
+                {% endif %}
+                <div class="mt-16">
+                    <a href="{{ url_for('modeling.download_cluster_csv', model_key='gmm') }}" class="btn btn-outline" style="width: 100%;">Unduh Hasil Cluster CSV</a>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+
+        <!-- DBSCAN -->
+        <div class="card model-card">
+            <div class="flex-between">
+                <h3 class="subsection-title" style="margin: 0;">DBSCAN</h3>
+                {% if 'dbscan' in results %}
+                    <span class="badge-license">Tersimpan</span>
+                {% else %}
+                    <span class="badge-muted">Belum dijalankan</span>
+                {% endif %}
+            </div>
+
+            <form method="POST" action="{{ url_for('modeling.run_model', model_key='dbscan') }}" class="stack-form mt-16">
+                <div class="form-group">
+                    <label for="db_eps">eps (Radius Ketetanggaan)</label>
+                    <input id="db_eps" name="eps" type="number" step="0.05" min="0.01" value="{{ model_params.dbscan.eps }}" class="input-text" required>
+                </div>
+                <div class="form-group">
+                    <label for="db_min_samples">min_samples</label>
+                    <input id="db_min_samples" name="min_samples" type="number" min="1" max="500" value="{{ model_params.dbscan.min_samples }}" class="input-text" required>
+                </div>
+                <div class="form-group">
+                    <label for="db_metric">metric (Jarak)</label>
+                    <select id="db_metric" name="metric" class="input-select">
+                        {% for opt in ['euclidean', 'manhattan', 'cosine'] %}
+                        <option value="{{ opt }}" {% if model_params.dbscan.metric == opt %}selected{% endif %}>{{ opt }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <button type="submit" class="btn btn-primary" {% if not split_meta %}disabled{% endif %}>
+                    Start DBSCAN
+                </button>
+            </form>
+
+            {% if 'dbscan' in results %}
+            {% set r = results['dbscan'] %}
+            <div class="model-result-box mt-16">
+                <div class="muted" style="font-size: 0.8rem;">
+                    Terakhir: {{ r.run_at }} ({{ r.elapsed_sec }} dtk) &middot;
+                    Cluster Train: {{ r.train_metrics.n_clusters }} (Noise: {{ r.train_metrics.noise_count }} / {{ r.train_metrics.noise_pct }}%)
+                </div>
+                <div class="metric-grid mt-16">
+                    <div class="metric-box">
+                        <span>SS (Train / Test)</span>
+                        <strong>{{ r.train_metrics.silhouette if r.train_metrics.silhouette is not none else 'N/A' }} / {{ r.test_metrics.silhouette if r.test_metrics.silhouette is not none else 'N/A' }}</strong>
+                    </div>
+                    <div class="metric-box">
+                        <span>DBI (Train / Test)</span>
+                        <strong>{{ r.train_metrics.dbi if r.train_metrics.dbi is not none else 'N/A' }} / {{ r.test_metrics.dbi if r.test_metrics.dbi is not none else 'N/A' }}</strong>
+                    </div>
+                    <div class="metric-box">
+                        <span>CHI (Train / Test)</span>
+                        <strong>{{ r.train_metrics.chi if r.train_metrics.chi is not none else 'N/A' }} / {{ r.test_metrics.chi if r.test_metrics.chi is not none else 'N/A' }}</strong>
+                    </div>
+                </div>
+                {% if r.train_metrics.note %}
+                <p class="muted" style="font-size: 0.8rem; margin: 8px 0 0;">{{ r.train_metrics.note }}</p>
+                {% endif %}
+                <div class="mt-16">
+                    <a href="{{ url_for('modeling.download_cluster_csv', model_key='dbscan') }}" class="btn btn-outline" style="width: 100%;">Unduh Hasil Cluster CSV</a>
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- LANGKAH 3: Tabel Perbandingan Performa Semua Model Tersimpan -->
+<div class="card mt-24">
+    <h2 class="section-title">3. Ringkasan Perbandingan Performa Model</h2>
+    <p class="muted mb-16">
+        Panduan metrik: <strong>Silhouette Score (SS)</strong> makin mendekati <code>1</code> makin baik;
+        <strong>Davies-Bouldin Index (DBI)</strong> makin mendekati <code>0</code> makin baik;
+        <strong>Calinski-Harabasz Index (CHI)</strong> makin besar makin baik.
+    </p>
+
+    {% if results %}
+    <div class="table-responsive">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Model</th>
+                    <th>Cluster (Train / Test)</th>
+                    <th>SS Train</th>
+                    <th>SS Test</th>
+                    <th>DBI Train</th>
+                    <th>DBI Test</th>
+                    <th>CHI Train</th>
+                    <th>CHI Test</th>
+                    <th>Waktu</th>
+                    <th>Parameter</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for key in ['kmeans', 'gmm', 'dbscan'] %}
+                    {% if key in results %}
+                    {% set r = results[key] %}
+                    <tr>
+                        <td><strong>{{ r.model_name }}</strong></td>
+                        <td>{{ r.train_metrics.n_clusters }} / {{ r.test_metrics.n_clusters }}</td>
+                        <td>{{ r.train_metrics.silhouette if r.train_metrics.silhouette is not none else 'N/A' }}</td>
+                        <td>{{ r.test_metrics.silhouette if r.test_metrics.silhouette is not none else 'N/A' }}</td>
+                        <td>{{ r.train_metrics.dbi if r.train_metrics.dbi is not none else 'N/A' }}</td>
+                        <td>{{ r.test_metrics.dbi if r.test_metrics.dbi is not none else 'N/A' }}</td>
+                        <td>{{ r.train_metrics.chi if r.train_metrics.chi is not none else 'N/A' }}</td>
+                        <td>{{ r.test_metrics.chi if r.test_metrics.chi is not none else 'N/A' }}</td>
+                        <td>{{ r.elapsed_sec }} dtk</td>
+                        <td title="{{ r.params }}"><code>{{ r.params }}</code></td>
+                    </tr>
+                    {% endif %}
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="info-box">
+        Belum ada model yang dijalankan. Selesaikan langkah 1 (Upload &amp; Train-Test Split) lalu klik tombol <strong>Start</strong> pada salah satu model di atas.
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

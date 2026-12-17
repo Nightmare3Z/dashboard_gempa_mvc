@@ -6,6 +6,7 @@ from .upload_controller import upload_bp
 from .admin_controller import admin_bp
 from .visualization_controller import visualization_bp
 from .feature_selection_controller import feature_selection_bp
+from .modeling_controller import modeling_bp
 
 
 def register_blueprints(app: Flask) -> None:
@@ -20,3 +21,4 @@ def register_blueprints(app: Flask) -> None:
     app.register_blueprint(admin_bp)
     app.register_blueprint(visualization_bp)
     app.register_blueprint(feature_selection_bp)
+    app.register_blueprint(modeling_bp)

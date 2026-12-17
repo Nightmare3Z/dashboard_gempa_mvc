@@ -945,3 +945,36 @@ code {
         font-size: 0.82rem;
     }
 }
+
+.model-card {
+    display: flex;
+    flex-direction: column;
+}
+
+.model-result-box {
+    border-top: 1px solid var(--border);
+    padding-top: 14px;
+    margin-top: auto;
+}
+
+.metric-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 8px;
+}
+
+.metric-box {
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.86rem;
+    gap: 8px;
+}
+
+.metric-box span {
+    color: var(--muted);
+}
